@@ -2,7 +2,7 @@
   <img src="https://www.buildathon.studio1hq.com/brand-kit/readme-banner.jpg" alt="Buildathon 2026 by Studio1" width="100%" />
 </p>
 
-<h1 align="center">Project name</h1>
+<h1 align="center">Project SM1</h1>
 
 <p align="center">One line: what you built and who it is for.</p>
 
@@ -81,7 +81,7 @@ A short note on the flow: frontend, backend, the model and Geniffy.
 
 ```bash
 git clone <repo-url>
-cd <project>
+cd project-sm1
 cp .env.example .env    # add GENIFFY_API_KEY and any other keys
 npm install && npm run dev   # or your stack's install and start commands
 ```
