@@ -104,7 +104,8 @@ def run_agent_a(team_id: str) -> Dict[str, object]:
 
     # 2. Attempt Dead End #1 -> confirm non-zero -> save [DEAD END]
     code1, err1 = _run_demo_pytest("dead_end_1", "v1")
-    assert code1 != 0
+    if code1 == 0:
+        raise RuntimeError("Expected dead_end_1 to fail pytest, but it exited 0.")
     norm_err1 = memory.normalize_error_signature(err1)
     de1 = memory.remember(
         team_id,
@@ -124,7 +125,8 @@ def run_agent_a(team_id: str) -> Dict[str, object]:
 
     # 3. Attempt Dead End #2 -> confirm non-zero -> save [DEAD END]
     code2, err2 = _run_demo_pytest("dead_end_2", "v1")
-    assert code2 != 0
+    if code2 == 0:
+        raise RuntimeError("Expected dead_end_2 to fail pytest, but it exited 0.")
     norm_err2 = memory.normalize_error_signature(err2)
     de2 = memory.remember(
         team_id,
@@ -142,30 +144,33 @@ def run_agent_a(team_id: str) -> Dict[str, object]:
     )
     print(f"[Agent A] Saved Dead End #2 (source_id={de2['source_id']}, status={de2['status']})")
 
-    # 4. Apply Fix #3 -> confirm exit_code == 0 -> save [VERIFIED FIX]
-    code3, out3 = _run_demo_pytest("working_v1", "v1")
-    if code3 != 0:
-        raise RuntimeError(f"Expected working_v1 to pass pytest, got {code3}: {out3}")
-    fix_note = (
-        f"[VERIFIED FIX] canonicalize_event working_v1 (exit_code=0, command=`python -m pytest -q`, commit={commit_hash}): "
-        f"Use _clean_v1 to recursively clone dicts omitting None values while preserving list order without mutating input, "
-        f"then serialize with json.dumps(..., sort_keys=True, separators=(',', ':')). "
-        f"Error signature: {norm_err_seed}"
-    )
-    fix_res = memory.remember(
-        team_id,
-        fix_note,
-        meta={
-            "kind": "working_fix",
-            "project": "memcode",
-            "task": "canonicalize_event",
-            "exit_code": 0,
-            "command": "python -m pytest -q",
-            "error_signature": norm_err_seed,
-            "commit_hash": commit_hash,
-        },
-        wait=True,
-    )
+    # 4. Apply Fix #3 -> verify exit_code == 0 and persist via remember_verified_fix()
+    prev_strategy = os.environ.get("MEMCODE_STRATEGY")
+    prev_mode = os.environ.get("MEMCODE_CANONICAL_MODE")
+    os.environ["MEMCODE_STRATEGY"] = "working_v1"
+    os.environ["MEMCODE_CANONICAL_MODE"] = "v1"
+    try:
+        fix_res = memory.remember_verified_fix(
+            team_id,
+            error_output=err_seed,
+            fix_summary=(
+                "Use _clean_v1 to recursively clone dicts omitting None values while preserving list order "
+                "without mutating input, then serialize with json.dumps(..., sort_keys=True, separators=(',', ':'))."
+            ),
+            command=(sys.executable, "-m", "pytest", "-q"),
+            cwd=DEMO_APP_DIR,
+            meta={"project": "memcode", "task": "canonicalize_event", "strategy": "working_v1"},
+            wait=True,
+        )
+    finally:
+        if prev_strategy is None:
+            os.environ.pop("MEMCODE_STRATEGY", None)
+        else:
+            os.environ["MEMCODE_STRATEGY"] = prev_strategy
+        if prev_mode is None:
+            os.environ.pop("MEMCODE_CANONICAL_MODE", None)
+        else:
+            os.environ["MEMCODE_CANONICAL_MODE"] = prev_mode
     print(f"[Agent A] Saved [VERIFIED FIX] (source_id={fix_res['source_id']}, status={fix_res['status']}, commit={commit_hash})")
 
     # 5. Structured handoff: DONE / NEXT / BROKEN

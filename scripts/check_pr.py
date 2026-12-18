@@ -153,12 +153,39 @@ def _extract_memory_body(wrapped_briefing: str) -> str:
     return "\n".join(lines).strip()
 
 
+_BULLET_START_RE = re.compile(r"^\s*(?:[-*•]|\d+\.)\s+")
+
+
+def _split_memory_entries(body: str) -> List[str]:
+    """Group recalled memory text into logical entries across multi-line notes."""
+    entries: List[str] = []
+    current: List[str] = []
+
+    def _flush() -> None:
+        if current:
+            entries.append(" ".join(current).strip())
+            current.clear()
+
+    for raw_line in body.splitlines():
+        stripped = raw_line.strip()
+        if not stripped:
+            _flush()
+            continue
+        if _BULLET_START_RE.match(raw_line):
+            _flush()
+            current.append(_BULLET_START_RE.sub("", raw_line).strip())
+            continue
+        current.append(stripped)
+    _flush()
+    return entries
+
+
 def scan_recalled_memory(
     wrapped_briefing: str,
     diff_tokens: List[str],
     touched_files: List[str],
 ) -> List[Dict[str, object]]:
-    """Flag recalled [DEAD END] or [INVALIDATED] lines that overlap with the diff."""
+    """Flag recalled [DEAD END] or [INVALIDATED] entries that overlap with the diff."""
     body = _extract_memory_body(wrapped_briefing)
     if not body:
         return []
@@ -167,19 +194,18 @@ def scan_recalled_memory(
     match_terms = [t for t in diff_tokens if len(t) >= 4]
     findings: List[Dict[str, object]] = []
 
-    for raw_line in body.splitlines():
-        line = raw_line.strip().lstrip("-*• ").strip()
-        if not line:
+    for entry in _split_memory_entries(body):
+        if not entry:
             continue
         tags: List[str] = []
-        if _DEAD_END_RE.search(line):
+        if _DEAD_END_RE.search(entry):
             tags.append("[DEAD END]")
-        if _INVALIDATED_RE.search(line):
+        if _INVALIDATED_RE.search(entry):
             tags.append("[INVALIDATED]")
         if not tags:
             continue
 
-        low = line.lower()
+        low = entry.lower()
         matched_terms = sorted(
             {
                 term for term in match_terms
@@ -191,7 +217,7 @@ def scan_recalled_memory(
             findings.append(
                 {
                     "tags": tags,
-                    "text": line,
+                    "text": entry,
                     "matched_terms": sorted(set(matched_terms) | set(matched_files))[:8],
                 }
             )

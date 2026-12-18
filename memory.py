@@ -11,6 +11,7 @@ This module is the ONLY file in the repository allowed to import and call the
 """
 from __future__ import annotations
 
+import atexit
 import logging
 import math
 import os
@@ -59,6 +60,18 @@ class AuditRecord:
 
 _AUDIT_LOG: List[AuditRecord] = []
 _CLIENT_FACTORY: Optional[Callable[..., Geniffy]] = None
+_HTTP_CLIENT: Optional[httpx.Client] = None
+
+
+def _close_shared_http_client() -> None:
+    """Close the shared httpx.Client connection pool on interpreter exit."""
+    global _HTTP_CLIENT
+    if _HTTP_CLIENT is not None and not _HTTP_CLIENT.is_closed:
+        _HTTP_CLIENT.close()
+    _HTTP_CLIENT = None
+
+
+atexit.register(_close_shared_http_client)
 
 
 def get_audit_log() -> List[AuditRecord]:
@@ -119,16 +132,23 @@ def _require_api_key() -> str:
     return key
 
 
+def _get_shared_http_client() -> httpx.Client:
+    """Return a lazily initialized, audit-hooked httpx.Client reused across calls."""
+    global _HTTP_CLIENT
+    if _HTTP_CLIENT is None or _HTTP_CLIENT.is_closed:
+        _HTTP_CLIENT = httpx.Client(
+            timeout=60.0,
+            event_hooks={"response": [_record_response_audit]},
+        )
+    return _HTTP_CLIENT
+
+
 def _build_client() -> Geniffy:
     """Construct a Geniffy client instrumented with X-Request-ID response logging."""
     if _CLIENT_FACTORY is not None:
         return _CLIENT_FACTORY()
     key = _require_api_key()
-    http_client = httpx.Client(
-        timeout=60.0,
-        event_hooks={"response": [_record_response_audit]},
-    )
-    kwargs: Dict[str, Any] = {"api_key": key, "http_client": http_client}
+    kwargs: Dict[str, Any] = {"api_key": key, "http_client": _get_shared_http_client()}
     region = os.environ.get("GENIFFY_REGION", "").strip()
     base_url = os.environ.get("GENIFFY_BASE_URL", "").strip()
     if region:
@@ -165,6 +185,9 @@ _SECRET_PATTERNS: Tuple[Tuple[str, re.Pattern[str]], ...] = (
 )
 
 _HEX_OR_HASH_RE = re.compile(r"^[0-9a-fA-F]{7,64}$")
+_UUID_RE = re.compile(r"\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b")
+_SAFE_UUID_ASSIGN_RE = re.compile(r"^[A-Za-z0-9_-]+=[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
+_SENSITIVE_KEY_NAME_RE = re.compile(r"(?i)(?:key|secret|token|pass|pwd|auth|cred)")
 _TOKEN_CANDIDATE_RE = re.compile(r"\b[A-Za-z0-9_/+=-]{24,}\b")
 
 
@@ -178,9 +201,13 @@ def shannon_entropy(value: str) -> float:
 
 
 def _looks_like_high_entropy_secret(token: str) -> bool:
-    """Detect raw high-entropy secret tokens while avoiding git SHAs and snake_case identifiers."""
-    if len(token) < 24 or _HEX_OR_HASH_RE.match(token):
+    """Detect raw high-entropy secret tokens while avoiding git SHAs, UUIDs, and snake_case identifiers."""
+    if len(token) < 24 or _HEX_OR_HASH_RE.match(token) or _UUID_RE.fullmatch(token):
         return False
+    if _SAFE_UUID_ASSIGN_RE.fullmatch(token):
+        key_name = token.split("=", 1)[0]
+        if not _SENSITIVE_KEY_NAME_RE.search(key_name):
+            return False
     # Require mixed character classes (not plain lowercase words or snake_case symbol names)
     classes = sum(
         bool(re.search(pat, token))
@@ -232,6 +259,13 @@ def _load_dotenv_secret_values(dotenv_path: Optional[Path] = None) -> List[str]:
     if len(active_key) >= 6 and active_key not in values:
         values.append(active_key)
     return values
+
+
+def contains_dotenv_secret(text: str, *, dotenv_path: Optional[Path] = None) -> bool:
+    """Return True if text contains any secret value from local .env files or active GENIFFY_API_KEY."""
+    if not text:
+        return False
+    return any(env_val in text for env_val in _load_dotenv_secret_values(dotenv_path))
 
 
 def scrub_secrets(
@@ -305,7 +339,6 @@ _WIN_PATH_RE = re.compile(r"[A-Za-z]:\\[^\s:\"']+\\")
 _POSIX_PATH_RE = re.compile(r"/(?:Users|home|tmp|var|opt|srv|workspace|app)/[^\s:\"']+/")
 _LINE_NO_RE = re.compile(r"(:)\d+(?=(:\d+)?\b)|(\bline\s+)\d+\b", re.IGNORECASE)
 _HEX_ADDR_RE = re.compile(r"\b0x[0-9a-fA-F]+\b")
-_UUID_RE = re.compile(r"\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b")
 
 
 def normalize_error_signature(raw_text: str) -> str:
@@ -471,7 +504,7 @@ def remember(
         exit_code = meta.get("exit_code")
         command = str(meta.get("command") or "").strip()
         err_sig = str(meta.get("error_signature") or "").strip()
-        if exit_code != 0 or not command or not err_sig:
+        if type(exit_code) is not int or exit_code != 0 or not command or not err_sig:
             raise ProofGateError(
                 "Refusing to save 'working_fix' without proof: requires exit_code==0, "
                 "non-empty command, and error_signature."

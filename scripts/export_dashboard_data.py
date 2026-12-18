@@ -536,11 +536,10 @@ def _verify_no_leaks(serialized_json: str) -> None:
             raise memory.SecretDetectedError(
                 f"Refusing to write dashboard/data.json: detected pattern '{label}'."
             )
-    for env_val in memory._load_dotenv_secret_values():  # noqa: SLF001
-        if env_val in serialized_json:
-            raise memory.SecretDetectedError(
-                "Refusing to write dashboard/data.json: detected a local .env secret value."
-            )
+    if memory.contains_dotenv_secret(serialized_json):
+        raise memory.SecretDetectedError(
+            "Refusing to write dashboard/data.json: detected a local .env secret value."
+        )
 
 
 def build_dashboard_payload(
@@ -640,8 +639,11 @@ def build_dashboard_payload(
     }
 
     if findings_acc:
-        # Update leak badge if any free-text field had to be scrubbed during export.
-        payload["audit"]["secret_scrubber"]["export_scrub_findings"] = len(set(findings_acc))
+        # Update leak count and badge when any free-text field had to be scrubbed during export.
+        scrub_count = len(set(findings_acc))
+        scrubber = payload["audit"]["secret_scrubber"]
+        scrubber["export_scrub_findings"] = scrub_count
+        scrubber["badge"] = f"Active — {scrub_count} redacted"
 
     return payload
 

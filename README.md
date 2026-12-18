@@ -76,17 +76,26 @@ memcode/
 ├── requirements.txt             # geniffy, pytest, httpx
 ├── AGENT_RULES.md               # Mandatory session protocol & handoff template
 ├── memory.py                    # ONLY file talking to Geniffy + guardrails
+├── vercel.json                  # Static Vercel config serving dashboard/
+├── .vercelignore                # Excludes Python runtime files from Vercel deploy
+├── dashboard/
+│   ├── index.html               # Read-only matte RelayMemory SaaS dashboard
+│   └── data.json                # Sanitized metrics/audit snapshot (zero secrets)
 ├── demo-app/
 │   ├── config.py                # CANONICAL_MODE toggle (v1 -> v2 stale-fix trigger)
 │   ├── service.py               # Seeded bug + 2 dead ends + v1/v2 fixes
 │   └── tests/
 │       ├── conftest.py
-│       └── test_service.py      # Deterministic pytest suite
+│       └── test_app.py          # Deterministic pytest suite
 ├── scripts/
-│   └── compare_runs.py          # Memory Off vs. Memory On benchmark + stale-fix demo
+│   ├── compare_runs.py          # Memory Off vs. Memory On benchmark + stale-fix demo
+│   ├── run_step3_agent_a.py     # Step 3 baseline + Agent A session runner
+│   ├── export_dashboard_data.py # Exports sanitized metrics/audit JSON for dashboard/
+│   └── check_pr.py              # PR/CI guardrail CLI using memory.recall()
 └── tests/
     ├── test_memory_guardrails.py # Offline security & proof-gating tests
-    └── test_geniffy_smoke.py    # Live Geniffy add -> wait -> briefing -> forget test
+    ├── test_saas_extensions.py   # Offline exporter, PR guardrail, and regression tests
+    └── test_geniffy_smoke.py     # Live Geniffy add -> wait -> briefing -> forget test
 ```
 
 ## Run it locally
@@ -103,7 +112,7 @@ cp .env.example .env    # add your GENIFFY_API_KEY
 
 2. **Run the Memory Off vs. Memory On benchmark:**
    ```bash
-   # Uses live Geniffy when GENIFFY_API_KEY is exported, or --offline simulation
+   # Uses live Geniffy when GENIFFY_API_KEY is exported
    python scripts/compare_runs.py --auto-approve
    ```
 

@@ -75,6 +75,8 @@ def run_benchmark(*, team_id: str, auto_approve: bool, cleanup: bool) -> Tuple[R
     memory.space_for(team_id)  # validate team_id & GENIFFY_API_KEY early
     print(f"[geniffy] Connected to live space={team_id!r}.")
 
+    prev_strategy = os.environ.get("MEMCODE_STRATEGY")
+    prev_mode = os.environ.get("MEMCODE_CANONICAL_MODE")
     try:
         # ------------------------------------------------------------------
         # 1. Agent A (Memory Off): seeded bug + 2 dead ends + proof-gated fix
@@ -93,7 +95,8 @@ def run_benchmark(*, team_id: str, auto_approve: bool, cleanup: bool) -> Tuple[R
 
         # Dead end 1 (includes synthetic secret to verify pre-write scrubbing)
         code1, err1 = _run_demo_pytest("dead_end_1", "v1")
-        assert code1 != 0
+        if code1 == 0:
+            raise RuntimeError("Expected dead_end_1 to fail pytest, but it exited 0.")
         steps_off += 1
         tokens_off += PROMPT_BASE_TOKENS + REASONING_TOKENS_PER_STEP + _estimate_tokens(err1)
         de1 = memory.remember(
@@ -104,12 +107,14 @@ def run_benchmark(*, team_id: str, auto_approve: bool, cleanup: bool) -> Tuple[R
             meta={"kind": "dead_end", "task": "canonicalize_event", "strategy": "dead_end_1"},
             wait=True,
         )
-        assert "openai_or_anthropic_key" in de1["redacted_secrets"]
+        if "openai_or_anthropic_key" not in de1["redacted_secrets"]:
+            raise RuntimeError(f"Expected secret scrubber to catch synthetic key, got {de1['redacted_secrets']}")
         print(f"[Agent A] Step 2 (dead_end_1): pytest exited {code1} -> logged dead end (scrubbed={de1['redacted_secrets']})")
 
         # Dead end 2
         code2, err2 = _run_demo_pytest("dead_end_2", "v1")
-        assert code2 != 0
+        if code2 == 0:
+            raise RuntimeError("Expected dead_end_2 to fail pytest, but it exited 0.")
         steps_off += 1
         tokens_off += PROMPT_BASE_TOKENS + REASONING_TOKENS_PER_STEP + _estimate_tokens(err2)
         memory.remember(
@@ -167,12 +172,15 @@ def run_benchmark(*, team_id: str, auto_approve: bool, cleanup: bool) -> Tuple[R
         print("\n=== Phase 3: Agent B (Memory On / Fresh Agent) ===")
         t1 = time.perf_counter()
         wrapped_briefing = memory.recall(team_id, cue=err_seeded)
-        assert wrapped_briefing.startswith("<memory>") and wrapped_briefing.endswith("</memory>")
-        assert "sk-test-1234567890abcdef" not in wrapped_briefing
+        if not (wrapped_briefing.startswith("<memory>") and wrapped_briefing.endswith("</memory>")):
+            raise RuntimeError("Recalled briefing is missing <memory>...</memory> boundaries.")
+        if "sk-test-1234567890abcdef" in wrapped_briefing:
+            raise RuntimeError("Synthetic secret leaked into recalled briefing.")
         print(f"[Agent B] Recalled <memory> briefing ({len(wrapped_briefing)} chars), skipping dead_end_1 & dead_end_2.")
 
         code_b, out_b = _run_demo_pytest("working_v1", "v1")
-        assert code_b == 0, out_b
+        if code_b != 0:
+            raise RuntimeError(f"Expected working_v1 to pass pytest under Agent B, got {code_b}: {out_b}")
         elapsed_on = time.perf_counter() - t1
         tokens_on = PROMPT_BASE_TOKENS + REASONING_TOKENS_PER_STEP + _estimate_tokens(wrapped_briefing) + _estimate_tokens(out_b)
         metrics_on = RunMetrics("Memory On (Agent B)", steps=1, seconds=elapsed_on, tokens=tokens_on, dead_ends_hit=0)
@@ -183,7 +191,8 @@ def run_benchmark(*, team_id: str, auto_approve: bool, cleanup: bool) -> Tuple[R
         # ------------------------------------------------------------------
         print("\n=== Phase 4: Stale-Fix Invalidation (MEMCODE_CANONICAL_MODE=v2) ===")
         code_stale, err_v2 = _run_demo_pytest("working_v1", "v2")
-        assert code_stale != 0
+        if code_stale == 0:
+            raise RuntimeError("Expected working_v1 to fail under MEMCODE_CANONICAL_MODE=v2.")
         print(f"[Config Shift] MEMCODE_CANONICAL_MODE=v2 broke working_v1 (pytest exited {code_stale}).")
 
         mems = memory.list_memories(team_id)
@@ -218,7 +227,8 @@ def run_benchmark(*, team_id: str, auto_approve: bool, cleanup: bool) -> Tuple[R
 
         briefing_c = memory.recall(team_id, cue=err_v2)
         code_c, out_c = _run_demo_pytest("working_v2", "v2")
-        assert code_c == 0, out_c
+        if code_c != 0:
+            raise RuntimeError(f"Expected working_v2 to pass pytest under v2, got {code_c}: {out_c}")
         print(f"[Agent C] Recalled updated <memory> ({len(briefing_c)} chars), skipped stale working_v1, passed pytest (exit {code_c})!")
 
         # ------------------------------------------------------------------
@@ -227,6 +237,7 @@ def run_benchmark(*, team_id: str, auto_approve: bool, cleanup: bool) -> Tuple[R
         steps_saved = metrics_off.steps - metrics_on.steps
         pct_steps = (steps_saved / metrics_off.steps) * 100.0
         sec_saved = metrics_off.seconds - metrics_on.seconds
+        dead_ends_skipped = max(0, metrics_off.dead_ends_hit - metrics_on.dead_ends_hit)
         tok_saved = metrics_off.tokens - metrics_on.tokens
         pct_tok = (tok_saved / metrics_off.tokens) * 100.0
         audit_entries = memory.get_audit_log()
@@ -236,7 +247,7 @@ def run_benchmark(*, team_id: str, auto_approve: bool, cleanup: bool) -> Tuple[R
         print("-" * 74)
         print(f"{'Steps Taken':<24} {metrics_off.steps:>14d} {metrics_on.steps:>14d} {f'-{steps_saved} ({pct_steps:.0f}%)':>18}")
         print(f"{'Elapsed Seconds':<24} {metrics_off.seconds:>14.2f} {metrics_on.seconds:>14.2f} {f'{sec_saved:+.2f}s':>18}")
-        print(f"{'Dead Ends Skipped':<24} {0:>14d} {2:>14d} {'2 avoided':>18}")
+        print(f"{'Dead Ends Skipped':<24} {0:>14d} {dead_ends_skipped:>14d} {f'{dead_ends_skipped} avoided':>18}")
         print(f"{'Estimated Tokens':<24} {metrics_off.tokens:>14d} {metrics_on.tokens:>14d} {f'-{tok_saved} ({pct_tok:.0f}%)':>18}")
         print(f"{'Audited X-Request-IDs':<24} {len(audit_entries):>14d}")
         for entry in audit_entries:
@@ -252,8 +263,14 @@ def run_benchmark(*, team_id: str, auto_approve: bool, cleanup: bool) -> Tuple[R
 
         return metrics_off, metrics_on
     finally:
-        os.environ.pop("MEMCODE_STRATEGY", None)
-        os.environ.pop("MEMCODE_CANONICAL_MODE", None)
+        if prev_strategy is None:
+            os.environ.pop("MEMCODE_STRATEGY", None)
+        else:
+            os.environ["MEMCODE_STRATEGY"] = prev_strategy
+        if prev_mode is None:
+            os.environ.pop("MEMCODE_CANONICAL_MODE", None)
+        else:
+            os.environ["MEMCODE_CANONICAL_MODE"] = prev_mode
         if cleanup:
             memory.forget(team_id)
             print(f"\n[cleanup] Erased disposable Geniffy space {team_id!r}.")
