@@ -1099,6 +1099,104 @@
       word-break: break-word;
     }
 
+    /* Live workspace (GitHub OAuth + repo actions) */
+    .ws-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      flex-wrap: wrap;
+    }
+
+    .ws-user {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 13.5px;
+      font-weight: 600;
+    }
+
+    .ws-avatar {
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      border: 1px solid var(--line);
+      background: var(--bg-inset);
+    }
+
+    .ws-select,
+    .ws-input,
+    .ws-textarea {
+      appearance: none;
+      font-family: inherit;
+      font-size: 13px;
+      color: var(--ink);
+      background: var(--bg-surface);
+      border: 1px solid var(--line);
+      border-radius: var(--r-ctrl);
+      padding: 8px 12px;
+    }
+
+    .ws-select { min-width: 260px; max-width: 100%; }
+    .ws-input { width: 100%; }
+    .ws-textarea { width: 100%; min-height: 92px; resize: vertical; font-family: var(--mono); font-size: 12px; }
+
+    .ws-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 16px;
+      padding: 20px 24px 24px;
+      border-top: 1px solid var(--line-faint);
+    }
+
+    .ws-card {
+      padding: 18px;
+      border-radius: var(--r-ctrl);
+      border: 1px solid var(--line);
+      background: var(--bg-subtle);
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .ws-mem-list {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      max-height: 280px;
+      overflow-y: auto;
+    }
+
+    .ws-mem-item {
+      padding: 12px;
+      border-radius: 7px;
+      border: 1px solid var(--line);
+      background: var(--bg-surface);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .ws-result {
+      padding: 12px 14px;
+      border-radius: 7px;
+      border: 1px solid var(--line);
+      background: var(--bg-surface);
+      font-size: 12.5px;
+      white-space: pre-wrap;
+      word-break: break-word;
+      font-family: var(--mono);
+      max-height: 240px;
+      overflow-y: auto;
+    }
+
+    .ws-result.is-ok { border-color: var(--ok-line); background: var(--ok-bg); color: var(--ok-ink); }
+    .ws-result.is-bad { border-color: var(--bad-line); background: var(--bad-bg); color: var(--bad-ink); }
+
+    @media (max-width: 1040px) {
+      .ws-grid { grid-template-columns: 1fr; }
+    }
+
     /* Animated self-updating agent insights chart */
     .chart-stage {
       padding: 18px 24px 10px;
@@ -1243,6 +1341,7 @@
           <span>RelayMemory</span>
         </a>
         <nav class="topnav" aria-label="Jump to section">
+          <a href="#workspace">Live App</a>
           <a href="#insights">Live Graph</a>
           <a href="#how-to">How to use</a>
           <a href="#roi">Savings</a>
@@ -1290,6 +1389,13 @@
 
       const state = {
         data: null,
+        apiStatus: null,
+        repos: [],
+        selectedRepo: "",
+        repoMemories: [],
+        checkResult: null,
+        saveFeedback: "",
+        wsBusy: false,
         guideTab: "start",
         chartMode: "steps",
         chartHover: null,
@@ -2045,6 +2151,217 @@
         }
       }
 
+      function renderWorkspaceMarkup() {
+        const s = state.apiStatus;
+        if (!s) {
+          return `
+            <div class="sheet-body">
+              <p class="helper-line">Checking live login server…</p>
+            </div>
+          `;
+        }
+        if (s.offline) {
+          return `
+            <div class="sheet-body" style="display:flex;flex-direction:column;gap:10px;">
+              <p class="helper-line" style="font-size:13.5px;color:var(--ink-2);">
+                You are viewing the saved read-only dashboard. Live GitHub login works on the deployed app (<code>https://memcode-omega.vercel.app</code>) or when the API server is running locally.
+              </p>
+              <div class="btn-row">
+                <button type="button" class="btn btn-sm" data-ws-retry>Check server again</button>
+              </div>
+            </div>
+          `;
+        }
+        if (!s.auth_configured) {
+          const missing = Array.isArray(s.missing_env) ? s.missing_env : [];
+          return `
+            <div class="sheet-body" style="display:flex;flex-direction:column;gap:14px;">
+              <div>
+                <strong style="font-size:14.5px;">One-time setup needed to turn on GitHub login</strong>
+                <p class="helper-line" style="margin-top:4px;font-size:13px;">Add these environment variables in your Vercel Project Settings (values stay private on the server — never pasted here):</p>
+              </div>
+              <div class="btn-row">
+                ${missing.map((k) => `<span class="badge badge-warn badge-mono">${esc(k)}</span>`).join("")}
+              </div>
+              <pre class="guide-cmd">GitHub OAuth Callback URL:\n${esc(s.callback_url || "https://memcode-omega.vercel.app/api/auth/callback")}</pre>
+              <div class="btn-row">
+                <button type="button" class="btn btn-sm btn-choice" data-copy="${esc(s.callback_url || "https://memcode-omega.vercel.app/api/auth/callback")}" data-label="Copy callback URL">Copy callback URL</button>
+                <button type="button" class="btn btn-sm" data-ws-retry>Check again</button>
+              </div>
+            </div>
+          `;
+        }
+        if (!s.authenticated || !s.user) {
+          return `
+            <div class="sheet-body ws-row">
+              <div>
+                <strong style="font-size:15px;">Sign in to connect a GitHub repository</strong>
+                <p class="helper-line" style="margin-top:4px;font-size:13px;">We only read your repos so you can pick one. Each repo gets its own private memory space. All keys stay on the server.</p>
+              </div>
+              <a class="btn btn-primary" href="/api/auth/login">Sign in with GitHub</a>
+            </div>
+          `;
+        }
+
+        const user = s.user;
+        const repoOptions = state.repos.map((r) => `<option value="${esc(r.full_name)}" ${state.selectedRepo === r.full_name ? "selected" : ""}>${esc(r.full_name)}${r.private ? " (Private)" : ""}</option>`).join("");
+        const activeRepo = state.repos.find((r) => r.full_name === state.selectedRepo);
+
+        return `
+          <div class="sheet-body" style="display:flex;flex-direction:column;gap:16px;">
+            <div class="ws-row">
+              <div class="ws-user">
+                ${user.avatar_url ? `<img class="ws-avatar" src="${esc(user.avatar_url)}" alt="${esc(user.login)} avatar" />` : ""}
+                <span>Signed in as @${esc(user.login)}</span>
+                ${s.geniffy_configured ? '<span class="badge badge-ok">Memory connected</span>' : '<span class="badge badge-warn">GENIFFY_API_KEY missing</span>'}
+              </div>
+              <div class="btn-row">
+                <button type="button" class="btn btn-sm" data-ws-reload-repos ${state.wsBusy ? "disabled" : ""}>Reload repos</button>
+                <button type="button" class="btn btn-sm" data-ws-logout>Sign out</button>
+              </div>
+            </div>
+            <div class="ws-row" style="justify-content:flex-start;">
+              <select class="ws-select" id="ws-repo-select" aria-label="Choose a GitHub repository">
+                <option value="">Choose a repository…</option>
+                ${repoOptions}
+              </select>
+              <button type="button" class="btn btn-primary" data-ws-connect ${state.wsBusy ? "disabled" : ""}>Connect repo</button>
+              ${activeRepo ? `<span class="badge badge-mono">Space: ${esc(activeRepo.space_id)}</span>` : ""}
+            </div>
+          </div>
+          ${activeRepo ? `
+            <div class="ws-grid">
+              <div class="ws-card">
+                <div>
+                  <strong style="font-size:14.5px;">Check code changes against memory</strong>
+                  <p class="helper-line">Leave the box empty to check the latest commit on ${esc(activeRepo.default_branch)}, or paste a git diff patch.</p>
+                </div>
+                <textarea class="ws-textarea" id="ws-patch-input" placeholder="Optional: paste a git diff patch here…"></textarea>
+                <div class="btn-row">
+                  <button type="button" class="btn btn-primary btn-sm" data-ws-check ${state.wsBusy ? "disabled" : ""}>Run guardrail check</button>
+                </div>
+                ${state.checkResult ? `
+                  <div class="ws-result ${state.checkResult.status === "clean" ? "is-ok" : "is-bad"}">${esc(state.checkResult.markdown || state.checkResult.detail || "")}</div>
+                ` : ""}
+              </div>
+
+              <div class="ws-card">
+                <div>
+                  <strong style="font-size:14.5px;">Save a failed idea or note</strong>
+                  <p class="helper-line">Working fixes stay proof-gated in your terminal (passing tests required). Save failed ideas or notes here.</p>
+                </div>
+                <select class="ws-select" id="ws-note-kind" style="min-width:0;width:100%;" aria-label="Note type">
+                  <option value="dead_end">Failed idea (avoid repeating)</option>
+                  <option value="note">Team note</option>
+                  <option value="handoff">Handoff note</option>
+                </select>
+                <input class="ws-input" id="ws-note-task" placeholder="Short topic (e.g. login_redirect)" maxlength="80" />
+                <textarea class="ws-textarea" id="ws-note-text" placeholder="Describe what happened (secrets are hidden automatically)…"></textarea>
+                <div class="btn-row">
+                  <button type="button" class="btn btn-primary btn-sm" data-ws-save-note ${state.wsBusy ? "disabled" : ""}>Save to memory</button>
+                  ${state.saveFeedback ? `<span class="badge badge-ok">${esc(state.saveFeedback)}</span>` : ""}
+                </div>
+              </div>
+            </div>
+            <div class="sheet-body" style="border-top:1px solid var(--line-faint);display:flex;flex-direction:column;gap:12px;">
+              <div class="ws-row">
+                <div>
+                  <strong style="font-size:14.5px;">Saved memories for ${esc(activeRepo.full_name)}</strong>
+                  <p class="helper-line">Mark an old note outdated if settings or code changed.</p>
+                </div>
+                <button type="button" class="btn btn-sm" data-ws-load-mems ${state.wsBusy ? "disabled" : ""}>Refresh memories</button>
+              </div>
+              <div class="ws-mem-list">
+                ${state.repoMemories.length ? state.repoMemories.map((m) => `
+                  <div class="ws-mem-item">
+                    <div class="ws-row">
+                      <span class="badge">${esc(m.kind || "memory")}</span>
+                      <button type="button" class="btn btn-sm" data-ws-invalidate="${esc(m.id)}" ${state.wsBusy ? "disabled" : ""}>Mark outdated</button>
+                    </div>
+                    <p class="helper-line" style="color:var(--ink);font-size:13px;">${esc(m.text || "")}</p>
+                  </div>
+                `).join("") : `<p class="helper-line">No memories saved in this repo space yet.</p>`}
+              </div>
+            </div>
+          ` : ""}
+        `;
+      }
+
+      function refreshWorkspace() {
+        const host = document.getElementById("ws-host");
+        if (host) host.innerHTML = renderWorkspaceMarkup();
+      }
+
+      async function fetchApiStatus() {
+        try {
+          const res = await fetch("/api/status", { cache: "no-store", credentials: "same-origin" });
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          const payload = await res.json();
+          state.apiStatus = payload;
+          refreshWorkspace();
+          if (payload.authenticated) {
+            await loadUserRepos();
+          }
+        } catch (_err) {
+          state.apiStatus = { offline: true, auth_configured: false, authenticated: false };
+          refreshWorkspace();
+        }
+      }
+
+      async function loadUserRepos() {
+        state.wsBusy = true;
+        refreshWorkspace();
+        try {
+          const res = await fetch("/api/repos", { cache: "no-store", credentials: "same-origin" });
+          const body = await res.json();
+          if (!res.ok) throw new Error(body.detail || `HTTP ${res.status}`);
+          state.repos = Array.isArray(body.repos) ? body.repos : [];
+          if (!state.selectedRepo && state.repos.length) {
+            state.selectedRepo = state.repos[0].full_name;
+          }
+        } catch (err) {
+          pushWarning({
+            id: "ws-repos-err",
+            level: "warning",
+            title: "Could not load your GitHub repositories",
+            source: "/api/repos",
+            detail: String((err && err.message) || err),
+            recovery: "Try signing out and signing back in with GitHub."
+          }, true);
+        } finally {
+          state.wsBusy = false;
+          refreshWorkspace();
+        }
+      }
+
+      async function loadRepoMemories() {
+        if (!state.selectedRepo || !state.selectedRepo.includes("/")) return;
+        const [owner, repo] = state.selectedRepo.split("/", 2);
+        state.wsBusy = true;
+        refreshWorkspace();
+        try {
+          const res = await fetch(`/api/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/memories`, {
+            cache: "no-store",
+            credentials: "same-origin"
+          });
+          const body = await res.json();
+          if (!res.ok) throw new Error(body.detail || `HTTP ${res.status}`);
+          state.repoMemories = Array.isArray(body.memories) ? body.memories : [];
+        } catch (err) {
+          pushWarning({
+            id: "ws-mems-err",
+            level: "warning",
+            title: "Could not load repo memories",
+            source: `/api/repos/${owner}/${repo}/memories`,
+            detail: String((err && err.message) || err),
+            recovery: "Check that GENIFFY_API_KEY is set on the server."
+          }, true);
+        } finally {
+          state.wsBusy = false;
+          refreshWorkspace();
+        }
+      }
+
       function renderStagePanel() {
         const stages = (state.data.skill_lifecycle && Array.isArray(state.data.skill_lifecycle.stages)) ? state.data.skill_lifecycle.stages : [];
         const s = stages[state.stageIndex];
@@ -2099,12 +2416,24 @@
               </div>
             </div>
             <div class="btn-row" role="group" aria-label="Quick actions">
-              <a class="btn btn-primary" href="#how-to">How to use this</a>
+              <a class="btn btn-primary" href="#workspace">Sign in &amp; connect repo</a>
+              <a class="btn" href="#how-to">How to use this</a>
               <a class="btn" href="#roi">See time &amp; cost saved</a>
               <a class="btn" href="#dead-ends">View failed ideas</a>
               <a class="btn" href="#audit">Check safety log</a>
               <button type="button" class="btn" data-open-alerts>Open alerts</button>
             </div>
+          </section>
+
+          <section class="sheet" id="workspace" aria-labelledby="h-workspace">
+            <div class="sheet-head">
+              <div>
+                <h2 class="sheet-title" id="h-workspace">Live Workspace</h2>
+                <p class="sheet-desc">Sign in with GitHub, pick a repository, and run real memory checks right here.</p>
+              </div>
+              <span class="badge badge-ok">Keys stay server-side</span>
+            </div>
+            <div id="ws-host">${renderWorkspaceMarkup()}</div>
           </section>
 
           <section class="sheet" id="insights" aria-labelledby="h-insights">
@@ -2371,10 +2700,155 @@
         `;
       }
 
-      appEl.addEventListener("click", (e) => {
+      appEl.addEventListener("click", async (e) => {
         if (e.target.closest("[data-open-alerts]")) {
           state.warnPopupOpen = true;
           renderWarningDock();
+          return;
+        }
+
+        if (e.target.closest("[data-ws-retry]")) {
+          fetchApiStatus();
+          return;
+        }
+
+        if (e.target.closest("[data-ws-reload-repos]")) {
+          await loadUserRepos();
+          return;
+        }
+
+        if (e.target.closest("[data-ws-logout]")) {
+          await fetch("/api/auth/logout", { method: "POST", credentials: "same-origin" });
+          state.repos = [];
+          state.selectedRepo = "";
+          state.repoMemories = [];
+          state.checkResult = null;
+          await fetchApiStatus();
+          return;
+        }
+
+        if (e.target.closest("[data-ws-connect]")) {
+          const sel = document.getElementById("ws-repo-select");
+          if (sel) state.selectedRepo = sel.value;
+          state.checkResult = null;
+          state.saveFeedback = "";
+          if (state.selectedRepo) await loadRepoMemories();
+          else refreshWorkspace();
+          return;
+        }
+
+        if (e.target.closest("[data-ws-load-mems]")) {
+          await loadRepoMemories();
+          return;
+        }
+
+        if (e.target.closest("[data-ws-check]") && state.selectedRepo) {
+          const [owner, repo] = state.selectedRepo.split("/", 2);
+          const patchEl = document.getElementById("ws-patch-input");
+          state.wsBusy = true;
+          refreshWorkspace();
+          try {
+            const res = await fetch(`/api/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/check`, {
+              method: "POST",
+              credentials: "same-origin",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ patch: patchEl ? patchEl.value : "" })
+            });
+            const body = await res.json();
+            if (!res.ok) throw new Error(body.detail || `HTTP ${res.status}`);
+            state.checkResult = body;
+          } catch (err) {
+            state.checkResult = { status: "error", detail: String((err && err.message) || err) };
+            pushWarning({
+              id: "ws-check-err",
+              level: "error",
+              title: "Guardrail check failed",
+              source: `/api/repos/${owner}/${repo}/check`,
+              detail: String((err && err.message) || err),
+              recovery: "Confirm GENIFFY_API_KEY is configured and try again."
+            }, true);
+          } finally {
+            state.wsBusy = false;
+            refreshWorkspace();
+          }
+          return;
+        }
+
+        if (e.target.closest("[data-ws-save-note]") && state.selectedRepo) {
+          const [owner, repo] = state.selectedRepo.split("/", 2);
+          const kind = (document.getElementById("ws-note-kind") || {}).value || "dead_end";
+          const task = (document.getElementById("ws-note-task") || {}).value || "general";
+          const text = ((document.getElementById("ws-note-text") || {}).value || "").trim();
+          if (text.length < 3) {
+            pushWarning({
+              id: "ws-note-short",
+              level: "warning",
+              title: "Note is too short",
+              source: "Live Workspace form",
+              detail: "Write at least 3 characters describing the failed idea or note.",
+              recovery: "Add a short sentence and press Save to memory again."
+            }, true);
+            return;
+          }
+          state.wsBusy = true;
+          state.saveFeedback = "";
+          refreshWorkspace();
+          try {
+            const res = await fetch(`/api/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/notes`, {
+              method: "POST",
+              credentials: "same-origin",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ kind, task, text })
+            });
+            const body = await res.json();
+            if (!res.ok) throw new Error(body.detail || `HTTP ${res.status}`);
+            state.saveFeedback = "Saved safely!";
+            await loadRepoMemories();
+          } catch (err) {
+            pushWarning({
+              id: "ws-save-err",
+              level: "error",
+              title: "Could not save note",
+              source: `/api/repos/${owner}/${repo}/notes`,
+              detail: String((err && err.message) || err),
+              recovery: "Check your note text and server settings."
+            }, true);
+          } finally {
+            state.wsBusy = false;
+            refreshWorkspace();
+          }
+          return;
+        }
+
+        const invBtn = e.target.closest("[data-ws-invalidate]");
+        if (invBtn && state.selectedRepo) {
+          const [owner, repo] = state.selectedRepo.split("/", 2);
+          const memId = invBtn.getAttribute("data-ws-invalidate");
+          state.wsBusy = true;
+          refreshWorkspace();
+          try {
+            const res = await fetch(`/api/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/memories/${encodeURIComponent(memId)}/invalidate`, {
+              method: "POST",
+              credentials: "same-origin",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ reason: "Marked outdated from RelayMemory Live Workspace." })
+            });
+            const body = await res.json();
+            if (!res.ok) throw new Error(body.detail || `HTTP ${res.status}`);
+            await loadRepoMemories();
+          } catch (err) {
+            pushWarning({
+              id: "ws-inv-err",
+              level: "error",
+              title: "Could not mark memory outdated",
+              source: `/api/repos/${owner}/${repo}/memories/${memId}/invalidate`,
+              detail: String((err && err.message) || err),
+              recovery: "Refresh memories and try again."
+            }, true);
+          } finally {
+            state.wsBusy = false;
+            refreshWorkspace();
+          }
           return;
         }
 
@@ -2706,6 +3180,7 @@
           refreshChartRegion();
           inspectPayloadWarnings(data);
           scheduleAutoRefresh();
+          fetchApiStatus();
         } catch (err) {
           statusEl.innerHTML = '<span class="badge badge-bad">Data missing</span>';
           pushWarning({
