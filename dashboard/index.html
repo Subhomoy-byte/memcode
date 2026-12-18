@@ -2428,6 +2428,8 @@
       }
 
       function renderInitial(data) {
+        const scrubber = (data.audit && data.audit.secret_scrubber) || {};
+        const clean = !scrubber.export_scrub_findings;
         renderTopbarStatus();
 
         const roi = data.roi || {};
