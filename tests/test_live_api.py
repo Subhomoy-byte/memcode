@@ -104,6 +104,38 @@ def test_notes_endpoint_blocks_unverified_working_fix(monkeypatch: pytest.Monkey
     assert "Verified working fixes cannot be saved from the browser" in resp.json()["detail"]
 
 
+def test_validate_repo_prevents_space_collisions() -> None:
+    _, _, s1 = live_api._validate_repo("a-b", "c")  # noqa: SLF001
+    _, _, s2 = live_api._validate_repo("a_b", "c")  # noqa: SLF001
+    _, _, s3 = live_api._validate_repo("foo.bar", "baz")  # noqa: SLF001
+    _, _, s4 = live_api._validate_repo("foo-bar", "baz")  # noqa: SLF001
+    assert s1 != s2
+    assert s3 != s4
+    assert len(s1) <= 64
+    assert s1 == live_api._validate_repo("A-B", "C")[2]  # noqa: SLF001
+
+
+def test_auth_login_and_callback_redirects(monkeypatch: pytest.MonkeyPatch) -> None:
+    for k in ("GITHUB_CLIENT_ID", "GITHUB_CLIENT_SECRET", "SESSION_SECRET"):
+        monkeypatch.delenv(k, raising=False)
+    client = TestClient(live_api.app)
+    r_unconf = client.get("/api/auth/login", follow_redirects=False)
+    assert r_unconf.status_code == 302
+    assert r_unconf.headers["location"] == "/?auth_error=not_configured#workspace"
+
+    _set_server_env(monkeypatch)
+    r_login = client.get("/api/auth/login", follow_redirects=False)
+    assert r_login.status_code == 302
+    loc = r_login.headers["location"]
+    assert loc.startswith("https://github.com/login/oauth/authorize?")
+    assert "client_id=gh_client_id_test" in loc
+    assert live_api.OAUTH_STATE_COOKIE in r_login.cookies
+
+    r_denied = client.get("/api/auth/callback?error=access_denied", follow_redirects=False)
+    assert r_denied.status_code == 302
+    assert r_denied.headers["location"] == "/?auth_error=access_denied#workspace"
+
+
 def test_check_endpoint_calls_real_memory_recall_and_flags_dead_end(monkeypatch: pytest.MonkeyPatch) -> None:
     _set_server_env(monkeypatch)
     cookie = live_api._seal_session({"login": "alice", "gh_token": "tok_123"})  # noqa: SLF001
@@ -135,7 +167,8 @@ def test_check_endpoint_calls_real_memory_recall_and_flags_dead_end(monkeypatch:
             resp = client.post("/api/repos/alice/demo/check", json={"patch": patch_text})
         assert resp.status_code == 200
         body = resp.json()
-        assert body["space_id"] == "repo_alice_demo"
+        assert body["space_id"] == live_api._validate_repo("alice", "demo")[2]  # noqa: SLF001
+        assert body["space_id"].startswith("repo_alice_demo_")
         assert body["status"] == "warning"
         assert len(body["findings"]) == 1
         assert "req_live_check_1" in body["x_request_ids"]

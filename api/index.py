@@ -131,9 +131,12 @@ def _require_session(request: Request) -> Dict[str, Any]:
 def _validate_repo(owner: str, repo: str) -> Tuple[str, str, str]:
     if not (_REPO_SEGMENT_RE.match(owner) and _REPO_SEGMENT_RE.match(repo)) or ".." in owner or ".." in repo:
         raise HTTPException(status_code=400, detail="Invalid repository name.")
-    full_name = f"{owner}/{repo}"
-    space_slug = _SAFE_SPACE_RE.sub("_", f"repo_{owner}_{repo}".lower()).strip("_")[:64]
-    return owner, repo, space_slug or "repo_default"
+    full_name = f"{owner}/{repo}".lower()
+    digest = hashlib.sha256(full_name.encode("utf-8")).hexdigest()[:8]
+    raw_slug = _SAFE_SPACE_RE.sub("_", f"repo_{owner}_{repo}".lower()).strip("_") or "repo"
+    # Keep prefix readable while guaranteeing unique spaces even across punctuation/length collisions.
+    space_slug = f"{raw_slug[:55].rstrip('_')}_{digest}"
+    return owner, repo, space_slug
 
 
 def _github_headers(token: str, accept: str = "application/vnd.github+json") -> Dict[str, str]:
@@ -257,10 +260,7 @@ def api_status(request: Request) -> Dict[str, Any]:
 @app.get("/api/auth/login")
 def auth_login(request: Request) -> RedirectResponse:
     if not _auth_configured():
-        raise HTTPException(
-            status_code=503,
-            detail="GitHub OAuth is not configured yet. Set GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET, and SESSION_SECRET.",
-        )
+        return RedirectResponse(url="/?auth_error=not_configured#workspace", status_code=302)
     client_id = os.environ["GITHUB_CLIENT_ID"].strip()
     state = secrets.token_urlsafe(32)
     params = urlencode({
@@ -283,9 +283,13 @@ def auth_login(request: Request) -> RedirectResponse:
 
 
 @app.get("/api/auth/callback")
-async def auth_callback(request: Request, code: str = "", state: str = "") -> RedirectResponse:
+async def auth_callback(request: Request, code: str = "", state: str = "", error: str = "") -> RedirectResponse:
     if not _auth_configured():
-        raise HTTPException(status_code=503, detail="GitHub OAuth is not configured on the server.")
+        return RedirectResponse(url="/?auth_error=not_configured#workspace", status_code=302)
+    if error:
+        resp = RedirectResponse(url="/?auth_error=access_denied#workspace", status_code=302)
+        resp.delete_cookie(OAUTH_STATE_COOKIE, path="/")
+        return resp
     expected_state = request.cookies.get(OAUTH_STATE_COOKIE, "")
     if not code or not state or not expected_state or not hmac.compare_digest(state, expected_state):
         return RedirectResponse(url="/?auth_error=invalid_state#workspace", status_code=302)

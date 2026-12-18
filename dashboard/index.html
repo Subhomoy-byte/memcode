@@ -1390,6 +1390,7 @@
       const state = {
         data: null,
         apiStatus: null,
+        authError: "",
         repos: [],
         selectedRepo: "",
         repoMemories: [],
@@ -1421,8 +1422,32 @@
         clock: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg>',
         ban: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="m5.7 5.7 12.6 12.6"></path></svg>',
         close: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></svg>',
-        dot: '<svg width="8" height="8" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="12" r="6"></circle></svg>'
+        dot: '<svg width="8" height="8" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="12" r="6"></circle></svg>',
+        github: '<svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.57.11.79-.25.79-.55 0-.27-.01-1.17-.02-2.12-3.2.69-3.87-1.36-3.87-1.36-.52-1.33-1.28-1.69-1.28-1.69-1.04-.71.08-.7.08-.7 1.15.08 1.76 1.18 1.76 1.18 1.03 1.76 2.69 1.25 3.35.96.1-.74.4-1.25.73-1.54-2.55-.29-5.24-1.28-5.24-5.68 0-1.26.45-2.28 1.18-3.09-.12-.29-.51-1.46.11-3.04 0 0 .97-.31 3.16 1.18a10.9 10.9 0 0 1 5.76 0c2.2-1.49 3.16-1.18 3.16-1.18.62 1.58.23 2.75.11 3.04.74.81 1.18 1.83 1.18 3.09 0 4.41-2.69 5.39-5.25 5.67.41.36.78 1.06.78 2.13 0 1.54-.01 2.78-.01 3.16 0 .31.21.67.8.55A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5z"></path></svg>'
       };
+
+      const AUTH_ERROR_MESSAGES = {
+        not_configured: "GitHub login is almost ready — add GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET in Vercel project settings to finish turning it on.",
+        access_denied: "GitHub sign-in was canceled. Click the button again whenever you're ready.",
+        invalid_state: "Your sign-in session expired or couldn't be verified. Please try signing in again.",
+        token_exchange_failed: "GitHub didn't complete the sign-in handshake. Please try again in a moment.",
+        missing_token: "GitHub didn't return an access token. Please try signing in again.",
+        user_lookup_failed: "Signed in to GitHub, but couldn't load your profile. Please try again."
+      };
+
+      (function captureAuthError() {
+        try {
+          const url = new URL(window.location.href);
+          const err = url.searchParams.get("auth_error");
+          if (err) {
+            state.authError = AUTH_ERROR_MESSAGES[err] || "Sign-in did not complete. Please try again.";
+            url.searchParams.delete("auth_error");
+            window.history.replaceState({}, "", url.pathname + url.search + url.hash);
+          }
+        } catch (_err) {
+          // Ignore malformed URLs in restricted environments.
+        }
+      })();
 
       const PLAIN_STAGE_LABELS = {
         proposed: { title: "1. Saved idea", hint: "A coding helper wrote down what it tried." },
@@ -2172,33 +2197,38 @@
             </div>
           `;
         }
+        const authErrorBanner = state.authError ? `
+          <div class="notice" role="alert" style="margin:0;">
+            ${SVG.alert}
+            <span>${esc(state.authError)}</span>
+          </div>
+        ` : "";
+
         if (!s.auth_configured) {
-          const missing = Array.isArray(s.missing_env) ? s.missing_env : [];
           return `
             <div class="sheet-body" style="display:flex;flex-direction:column;gap:14px;">
-              <div>
-                <strong style="font-size:14.5px;">One-time setup needed to turn on GitHub login</strong>
-                <p class="helper-line" style="margin-top:4px;font-size:13px;">Add these environment variables in your Vercel Project Settings (values stay private on the server — never pasted here):</p>
-              </div>
-              <div class="btn-row">
-                ${missing.map((k) => `<span class="badge badge-warn badge-mono">${esc(k)}</span>`).join("")}
-              </div>
-              <pre class="guide-cmd">GitHub OAuth Callback URL:\n${esc(s.callback_url || "https://memcode-omega.vercel.app/api/auth/callback")}</pre>
-              <div class="btn-row">
-                <button type="button" class="btn btn-sm btn-choice" data-copy="${esc(s.callback_url || "https://memcode-omega.vercel.app/api/auth/callback")}" data-label="Copy callback URL">Copy callback URL</button>
-                <button type="button" class="btn btn-sm" data-ws-retry>Check again</button>
+              ${authErrorBanner}
+              <div class="ws-row">
+                <div>
+                  <strong style="font-size:15px;">Sign in with GitHub</strong>
+                  <p class="helper-line" style="margin-top:4px;font-size:13px;">One click redirects straight to GitHub — no links or tokens to paste. Finishing setup only needs <code>GITHUB_CLIENT_ID</code> and <code>GITHUB_CLIENT_SECRET</code> in Vercel.</p>
+                </div>
+                <a class="btn btn-primary" href="/api/auth/login">${SVG.github}<span>Continue with GitHub</span></a>
               </div>
             </div>
           `;
         }
         if (!s.authenticated || !s.user) {
           return `
-            <div class="sheet-body ws-row">
-              <div>
-                <strong style="font-size:15px;">Sign in to connect a GitHub repository</strong>
-                <p class="helper-line" style="margin-top:4px;font-size:13px;">We only read your repos so you can pick one. Each repo gets its own private memory space. All keys stay on the server.</p>
+            <div class="sheet-body" style="display:flex;flex-direction:column;gap:14px;">
+              ${authErrorBanner}
+              <div class="ws-row">
+                <div>
+                  <strong style="font-size:15px;">Sign in to connect a GitHub repository</strong>
+                  <p class="helper-line" style="margin-top:4px;font-size:13px;">One click redirects straight to GitHub and brings you back here. Each repo gets its own private memory space.</p>
+                </div>
+                <a class="btn btn-primary" href="/api/auth/login">${SVG.github}<span>Sign in with GitHub</span></a>
               </div>
-              <a class="btn btn-primary" href="/api/auth/login">Sign in with GitHub</a>
             </div>
           `;
         }
@@ -2287,9 +2317,27 @@
         `;
       }
 
+      function renderTopbarStatus() {
+        if (!state.data) return;
+        const scrubber = (state.data.audit && state.data.audit.secret_scrubber) || {};
+        const clean = !scrubber.export_scrub_findings;
+        const s = state.apiStatus;
+        let authControl = "";
+        if (s && s.authenticated && s.user) {
+          authControl = `<a class="btn btn-sm" href="#workspace">@${esc(s.user.login)}</a>`;
+        } else if (!s || !s.offline) {
+          authControl = `<a class="btn btn-sm btn-primary" href="/api/auth/login">${SVG.github}<span>Sign in with GitHub</span></a>`;
+        }
+        statusEl.innerHTML = `
+          <span class="badge ${clean ? "badge-ok" : "badge-warn"}">${SVG.shield}<span>${clean ? "Safety filter on" : esc(scrubber.badge)}</span></span>
+          ${authControl}
+        `;
+      }
+
       function refreshWorkspace() {
         const host = document.getElementById("ws-host");
         if (host) host.innerHTML = renderWorkspaceMarkup();
+        renderTopbarStatus();
       }
 
       async function fetchApiStatus() {
@@ -2380,12 +2428,7 @@
       }
 
       function renderInitial(data) {
-        const scrubber = (data.audit && data.audit.secret_scrubber) || {};
-        const clean = !scrubber.export_scrub_findings;
-        statusEl.innerHTML = `
-          <span class="badge">${esc(data.team_id || "Team space")}</span>
-          <span class="badge ${clean ? "badge-ok" : "badge-warn"}">${SVG.shield}<span>${clean ? "Safety filter on" : esc(scrubber.badge)}</span></span>
-        `;
+        renderTopbarStatus();
 
         const roi = data.roi || {};
         const base = data.baseline || {};
@@ -2416,7 +2459,7 @@
               </div>
             </div>
             <div class="btn-row" role="group" aria-label="Quick actions">
-              <a class="btn btn-primary" href="#workspace">Sign in &amp; connect repo</a>
+              <a class="btn btn-primary" href="/api/auth/login">${SVG.github}<span>Sign in with GitHub</span></a>
               <a class="btn" href="#how-to">How to use this</a>
               <a class="btn" href="#roi">See time &amp; cost saved</a>
               <a class="btn" href="#dead-ends">View failed ideas</a>
