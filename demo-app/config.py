@@ -16,11 +16,11 @@ from dataclasses import dataclass
 @dataclass(frozen=True)
 class RuntimeConfig:
     canonical_mode: str = "v1"
-    strategy: str = "seeded_bug"
+    strategy: str = "working_v1"
 
 
 def load_config() -> RuntimeConfig:
     """Load runtime config from environment variables with safe defaults."""
     mode = os.environ.get("MEMCODE_CANONICAL_MODE", "v1").strip().lower() or "v1"
-    strategy = os.environ.get("MEMCODE_STRATEGY", "seeded_bug").strip().lower() or "seeded_bug"
+    strategy = os.environ.get("MEMCODE_STRATEGY", "working_v1").strip().lower() or "working_v1"
     return RuntimeConfig(canonical_mode=mode, strategy=strategy)
