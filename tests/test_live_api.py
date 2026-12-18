@@ -28,6 +28,27 @@ def _set_server_env(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("SESSION_SECRET", "super_test_session_secret_for_fernet_001")
 
 
+def test_dashboard_static_routes_served() -> None:
+    client = TestClient(live_api.app)
+    root = client.get("/")
+    assert root.status_code == 200
+    assert "text/html" in root.headers["content-type"]
+    assert "RelayMemory" in root.text
+
+    index = client.get("/index.html")
+    assert index.status_code == 200
+    assert "text/html" in index.headers["content-type"]
+
+    data = client.get("/data.json")
+    assert data.status_code == 200
+    assert "application/json" in data.headers["content-type"]
+    assert isinstance(data.json(), dict)
+
+    assert client.head("/").status_code == 200
+    assert client.head("/data.json").status_code == 200
+    assert client.post("/api/nonexistent").status_code == 404
+
+
 def test_status_reports_missing_env_without_values(monkeypatch: pytest.MonkeyPatch) -> None:
     for k in ("GENIFFY_API_KEY", "GITHUB_CLIENT_ID", "GITHUB_CLIENT_SECRET", "SESSION_SECRET"):
         monkeypatch.delenv(k, raising=False)

@@ -28,11 +28,12 @@ from urllib.parse import urlencode
 import httpx
 from cryptography.fernet import Fernet, InvalidToken
 from fastapi import FastAPI, HTTPException, Request, Response
-from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel, Field
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS_DIR = REPO_ROOT / "scripts"
+DASHBOARD_DIR = REPO_ROOT / "dashboard"
 for _p in (str(REPO_ROOT), str(SCRIPTS_DIR)):
     if _p not in sys.path:
         sys.path.insert(0, _p)
@@ -205,6 +206,27 @@ class SaveNoteRequest(BaseModel):
 
 class InvalidateMemoryRequest(BaseModel):
     reason: str = Field(min_length=3, max_length=1000)
+
+
+# ---------------------------------------------------------------------------
+# Static dashboard routes (served directly when Vercel runs FastAPI app)
+# ---------------------------------------------------------------------------
+
+@app.api_route("/", methods=["GET", "HEAD"], include_in_schema=False)
+@app.api_route("/index.html", methods=["GET", "HEAD"], include_in_schema=False)
+def serve_dashboard_index() -> FileResponse:
+    index_path = DASHBOARD_DIR / "index.html"
+    if not index_path.is_file():
+        raise HTTPException(status_code=404, detail="Dashboard index not found.")
+    return FileResponse(index_path, media_type="text/html; charset=utf-8")
+
+
+@app.api_route("/data.json", methods=["GET", "HEAD"], include_in_schema=False)
+def serve_dashboard_data() -> FileResponse:
+    data_path = DASHBOARD_DIR / "data.json"
+    if not data_path.is_file():
+        raise HTTPException(status_code=404, detail="Dashboard data not found.")
+    return FileResponse(data_path, media_type="application/json")
 
 
 # ---------------------------------------------------------------------------
