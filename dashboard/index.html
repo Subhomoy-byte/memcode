@@ -1193,6 +1193,76 @@
     .ws-result.is-ok { border-color: var(--ok-line); background: var(--ok-bg); color: var(--ok-ink); }
     .ws-result.is-bad { border-color: var(--bad-line); background: var(--bad-bg); color: var(--bad-ink); }
 
+    .ws-tabs {
+      display: inline-flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      padding: 4px;
+      border-radius: var(--r-ctrl);
+      background: var(--bg-inset);
+      border: 1px solid var(--line-faint);
+      width: fit-content;
+      max-width: 100%;
+    }
+
+    .ws-tab {
+      appearance: none;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--ink-2);
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 550;
+      padding: 7px 14px;
+      border-radius: 7px;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background 130ms var(--ease), color 130ms var(--ease), border-color 130ms var(--ease);
+    }
+
+    .ws-tab:hover { color: var(--ink); }
+
+    .ws-tab[aria-selected="true"] {
+      background: var(--bg-surface);
+      color: var(--ink);
+      border-color: var(--line);
+      box-shadow: var(--shadow-btn);
+    }
+
+    .ws-panel {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      padding: 20px 24px 24px;
+      border-top: 1px solid var(--line-faint);
+    }
+
+    .ws-field {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .ws-label {
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--ink-2);
+    }
+
+    .ws-empty {
+      padding: 22px;
+      border-radius: var(--r-ctrl);
+      border: 1px dashed var(--line-strong);
+      background: var(--bg-subtle);
+      text-align: center;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .hero-cta-wrap { display: inline-flex; }
+
     @media (max-width: 1040px) {
       .ws-grid { grid-template-columns: 1fr; }
     }
@@ -1340,16 +1410,11 @@
           </span>
           <span>RelayMemory</span>
         </a>
-        <nav class="topnav" aria-label="Jump to section">
-          <a href="#workspace">Live App</a>
-          <a href="#insights">Live Graph</a>
-          <a href="#how-to">How to use</a>
-          <a href="#roi">Savings</a>
-          <a href="#dead-ends">Failed Ideas</a>
-          <a href="#break-even">When It Helps</a>
-          <a href="#lifecycle">Steps</a>
-          <a href="#audit">Safety Log</a>
-          <a href="#rbac">Plans</a>
+        <nav class="topnav" aria-label="Main navigation">
+          <a href="#workspace">Workspace</a>
+          <a href="#insights">Insights</a>
+          <a href="#how-to">Guide</a>
+          <a href="#audit">Safety</a>
         </nav>
       </div>
       <div class="topbar-status" id="topbar-status">
@@ -1396,6 +1461,11 @@
         repoMemories: [],
         checkResult: null,
         saveFeedback: "",
+        wsTab: "check",
+        patchDraft: "",
+        noteKind: "dead_end",
+        noteTask: "",
+        noteText: "",
         wsBusy: false,
         guideTab: "start",
         chartMode: "steps",
@@ -2236,14 +2306,98 @@
         const user = s.user;
         const repoOptions = state.repos.map((r) => `<option value="${esc(r.full_name)}" ${state.selectedRepo === r.full_name ? "selected" : ""}>${esc(r.full_name)}${r.private ? " (Private)" : ""}</option>`).join("");
         const activeRepo = state.repos.find((r) => r.full_name === state.selectedRepo);
+        const tab = ["check", "note", "memories"].includes(state.wsTab) ? state.wsTab : "check";
+
+        let panelMarkup = "";
+        if (!state.repos.length && !state.wsBusy) {
+          panelMarkup = `
+            <div class="ws-panel">
+              <div class="ws-empty">
+                <strong style="font-size:14.5px;">No GitHub repositories found yet</strong>
+                <p class="helper-line">Create a repository on GitHub (or grant access) and click Reload repos.</p>
+                <button type="button" class="btn btn-sm" data-ws-reload-repos>Reload repos</button>
+              </div>
+            </div>
+          `;
+        } else if (activeRepo) {
+          if (tab === "check") {
+            panelMarkup = `
+              <div class="ws-panel" role="tabpanel" aria-label="Check code changes">
+                <div class="ws-field">
+                  <label class="ws-label" for="ws-patch-input">Paste a git diff (optional)</label>
+                  <textarea class="ws-textarea" id="ws-patch-input" placeholder="Leave empty to check the latest commit on ${esc(activeRepo.default_branch)}, or paste a git diff here…">${esc(state.patchDraft)}</textarea>
+                </div>
+                <div class="btn-row">
+                  <button type="button" class="btn btn-primary" data-ws-check ${state.wsBusy ? "disabled" : ""}>${state.wsBusy ? "Checking…" : "Run check"}</button>
+                  <span class="helper-line">Checks against saved team memory for ${esc(activeRepo.full_name)}.</span>
+                </div>
+                ${state.checkResult ? `
+                  <div class="ws-result ${state.checkResult.status === "clean" ? "is-ok" : "is-bad"}">${esc(state.checkResult.markdown || state.checkResult.detail || "")}</div>
+                ` : ""}
+              </div>
+            `;
+          } else if (tab === "note") {
+            panelMarkup = `
+              <div class="ws-panel" role="tabpanel" aria-label="Save a note">
+                <div class="ws-field">
+                  <label class="ws-label" for="ws-note-kind">What are you saving?</label>
+                  <select class="ws-select" id="ws-note-kind" style="min-width:0;max-width:340px;">
+                    <option value="dead_end" ${state.noteKind === "dead_end" ? "selected" : ""}>Failed idea (avoid repeating)</option>
+                    <option value="note" ${state.noteKind === "note" ? "selected" : ""}>Team note</option>
+                    <option value="handoff" ${state.noteKind === "handoff" ? "selected" : ""}>Handoff note</option>
+                  </select>
+                </div>
+                <div class="ws-field">
+                  <label class="ws-label" for="ws-note-task">Short topic</label>
+                  <input class="ws-input" id="ws-note-task" placeholder="e.g. login_redirect" maxlength="80" value="${esc(state.noteTask)}" style="max-width:420px;" />
+                </div>
+                <div class="ws-field">
+                  <label class="ws-label" for="ws-note-text">Details (private keys are scrubbed automatically)</label>
+                  <textarea class="ws-textarea" id="ws-note-text" placeholder="Describe what failed or what the next person should know…">${esc(state.noteText)}</textarea>
+                </div>
+                <div class="btn-row">
+                  <button type="button" class="btn btn-primary" data-ws-save-note ${state.wsBusy ? "disabled" : ""}>${state.wsBusy ? "Saving…" : "Save note"}</button>
+                  ${state.saveFeedback ? `<span class="badge badge-ok">${esc(state.saveFeedback)}</span>` : ""}
+                </div>
+              </div>
+            `;
+          } else {
+            panelMarkup = `
+              <div class="ws-panel" role="tabpanel" aria-label="Saved memories">
+                <div class="ws-row">
+                  <span class="helper-line">Mark any note outdated if your code or settings changed.</span>
+                  <button type="button" class="btn btn-sm" data-ws-load-mems ${state.wsBusy ? "disabled" : ""}>${state.wsBusy ? "Refreshing…" : "Refresh"}</button>
+                </div>
+                <div class="ws-mem-list">
+                  ${state.repoMemories.length ? state.repoMemories.map((m) => `
+                    <div class="ws-mem-item">
+                      <div class="ws-row">
+                        <span class="badge">${esc(m.kind || "memory")}</span>
+                        <button type="button" class="btn btn-sm" data-ws-invalidate="${esc(m.id)}" ${state.wsBusy ? "disabled" : ""}>Mark outdated</button>
+                      </div>
+                      <p class="helper-line" style="color:var(--ink);font-size:13px;">${esc(m.text || "")}</p>
+                    </div>
+                  `).join("") : `
+                    <div class="ws-empty">
+                      <strong style="font-size:14px;">No memories saved for ${esc(activeRepo.full_name)} yet</strong>
+                      <p class="helper-line">Add a failed idea or team note so future checks catch it automatically.</p>
+                      <button type="button" class="btn btn-sm btn-primary" data-ws-tab="note">Save your first note</button>
+                    </div>
+                  `}
+                </div>
+              </div>
+            `;
+          }
+        }
 
         return `
           <div class="sheet-body" style="display:flex;flex-direction:column;gap:16px;">
             <div class="ws-row">
               <div class="ws-user">
                 ${user.avatar_url ? `<img class="ws-avatar" src="${esc(user.avatar_url)}" alt="${esc(user.login)} avatar" />` : ""}
-                <span>Signed in as @${esc(user.login)}</span>
-                ${s.geniffy_configured ? '<span class="badge badge-ok">Memory connected</span>' : '<span class="badge badge-warn">GENIFFY_API_KEY missing</span>'}
+                <span>@${esc(user.login)}</span>
+                ${s.geniffy_configured ? '<span class="badge badge-ok">Memory ready</span>' : '<span class="badge badge-warn">Memory key missing</span>'}
+                ${s.supabase_configured ? '<span class="badge badge-ok">DB synced</span>' : ""}
               </div>
               <div class="btn-row">
                 <button type="button" class="btn btn-sm" data-ws-reload-repos ${state.wsBusy ? "disabled" : ""}>Reload repos</button>
@@ -2251,69 +2405,22 @@
               </div>
             </div>
             <div class="ws-row" style="justify-content:flex-start;">
+              <label class="ws-label" for="ws-repo-select" style="white-space:nowrap;">Repository</label>
               <select class="ws-select" id="ws-repo-select" aria-label="Choose a GitHub repository">
-                <option value="">Choose a repository…</option>
-                ${repoOptions}
+                ${state.repos.length ? repoOptions : '<option value="">No repositories</option>'}
               </select>
-              <button type="button" class="btn btn-primary" data-ws-connect ${state.wsBusy ? "disabled" : ""}>Connect repo</button>
-              ${activeRepo ? `<span class="badge badge-mono">Space: ${esc(activeRepo.space_id)}</span>` : ""}
+              ${activeRepo ? `<span class="badge badge-mono">${esc(activeRepo.default_branch)}</span>` : ""}
+              ${state.wsBusy ? '<span class="helper-line">Syncing…</span>' : ""}
             </div>
+            ${activeRepo ? `
+              <div class="ws-tabs" role="tablist" aria-label="Workspace actions">
+                <button type="button" class="ws-tab" role="tab" data-ws-tab="check" aria-selected="${tab === "check"}">Check Changes</button>
+                <button type="button" class="ws-tab" role="tab" data-ws-tab="note" aria-selected="${tab === "note"}">Save a Note</button>
+                <button type="button" class="ws-tab" role="tab" data-ws-tab="memories" aria-selected="${tab === "memories"}">Saved Memories (${state.repoMemories.length})</button>
+              </div>
+            ` : ""}
           </div>
-          ${activeRepo ? `
-            <div class="ws-grid">
-              <div class="ws-card">
-                <div>
-                  <strong style="font-size:14.5px;">Check code changes against memory</strong>
-                  <p class="helper-line">Leave the box empty to check the latest commit on ${esc(activeRepo.default_branch)}, or paste a git diff patch.</p>
-                </div>
-                <textarea class="ws-textarea" id="ws-patch-input" placeholder="Optional: paste a git diff patch here…"></textarea>
-                <div class="btn-row">
-                  <button type="button" class="btn btn-primary btn-sm" data-ws-check ${state.wsBusy ? "disabled" : ""}>Run guardrail check</button>
-                </div>
-                ${state.checkResult ? `
-                  <div class="ws-result ${state.checkResult.status === "clean" ? "is-ok" : "is-bad"}">${esc(state.checkResult.markdown || state.checkResult.detail || "")}</div>
-                ` : ""}
-              </div>
-
-              <div class="ws-card">
-                <div>
-                  <strong style="font-size:14.5px;">Save a failed idea or note</strong>
-                  <p class="helper-line">Working fixes stay proof-gated in your terminal (passing tests required). Save failed ideas or notes here.</p>
-                </div>
-                <select class="ws-select" id="ws-note-kind" style="min-width:0;width:100%;" aria-label="Note type">
-                  <option value="dead_end">Failed idea (avoid repeating)</option>
-                  <option value="note">Team note</option>
-                  <option value="handoff">Handoff note</option>
-                </select>
-                <input class="ws-input" id="ws-note-task" placeholder="Short topic (e.g. login_redirect)" maxlength="80" />
-                <textarea class="ws-textarea" id="ws-note-text" placeholder="Describe what happened (secrets are hidden automatically)…"></textarea>
-                <div class="btn-row">
-                  <button type="button" class="btn btn-primary btn-sm" data-ws-save-note ${state.wsBusy ? "disabled" : ""}>Save to memory</button>
-                  ${state.saveFeedback ? `<span class="badge badge-ok">${esc(state.saveFeedback)}</span>` : ""}
-                </div>
-              </div>
-            </div>
-            <div class="sheet-body" style="border-top:1px solid var(--line-faint);display:flex;flex-direction:column;gap:12px;">
-              <div class="ws-row">
-                <div>
-                  <strong style="font-size:14.5px;">Saved memories for ${esc(activeRepo.full_name)}</strong>
-                  <p class="helper-line">Mark an old note outdated if settings or code changed.</p>
-                </div>
-                <button type="button" class="btn btn-sm" data-ws-load-mems ${state.wsBusy ? "disabled" : ""}>Refresh memories</button>
-              </div>
-              <div class="ws-mem-list">
-                ${state.repoMemories.length ? state.repoMemories.map((m) => `
-                  <div class="ws-mem-item">
-                    <div class="ws-row">
-                      <span class="badge">${esc(m.kind || "memory")}</span>
-                      <button type="button" class="btn btn-sm" data-ws-invalidate="${esc(m.id)}" ${state.wsBusy ? "disabled" : ""}>Mark outdated</button>
-                    </div>
-                    <p class="helper-line" style="color:var(--ink);font-size:13px;">${esc(m.text || "")}</p>
-                  </div>
-                `).join("") : `<p class="helper-line">No memories saved in this repo space yet.</p>`}
-              </div>
-            </div>
-          ` : ""}
+          ${panelMarkup}
         `;
       }
 
@@ -2332,6 +2439,16 @@
           <span class="badge ${clean ? "badge-ok" : "badge-warn"}">${SVG.shield}<span>${clean ? "Safety filter on" : esc(scrubber.badge)}</span></span>
           ${authControl}
         `;
+        const heroBtn = document.getElementById("hero-primary-cta");
+        if (heroBtn) {
+          if (s && s.authenticated && s.user) {
+            heroBtn.setAttribute("href", "#workspace");
+            heroBtn.innerHTML = "<span>Open Workspace</span>";
+          } else {
+            heroBtn.setAttribute("href", "/api/auth/login");
+            heroBtn.innerHTML = `${SVG.github}<span>Sign in with GitHub</span>`;
+          }
+        }
       }
 
       function refreshWorkspace() {
@@ -2483,12 +2600,8 @@
               </div>
             </div>
             <div class="btn-row" role="group" aria-label="Quick actions">
-              <a class="btn btn-primary" href="/api/auth/login">${SVG.github}<span>Sign in with GitHub</span></a>
-              <a class="btn" href="#how-to">How to use this</a>
-              <a class="btn" href="#roi">See time &amp; cost saved</a>
-              <a class="btn" href="#dead-ends">View failed ideas</a>
-              <a class="btn" href="#audit">Check safety log</a>
-              <button type="button" class="btn" data-open-alerts>Open alerts</button>
+              <a class="btn btn-primary" id="hero-primary-cta" href="/api/auth/login">${SVG.github}<span>Sign in with GitHub</span></a>
+              <a class="btn" href="#how-to">How it works</a>
             </div>
           </section>
 
@@ -2779,6 +2892,13 @@
           return;
         }
 
+        const wsTabBtn = e.target.closest("[data-ws-tab]");
+        if (wsTabBtn) {
+          state.wsTab = wsTabBtn.getAttribute("data-ws-tab") || "check";
+          refreshWorkspace();
+          return;
+        }
+
         if (e.target.closest("[data-ws-reload-repos]")) {
           await loadUserRepos();
           return;
@@ -2811,7 +2931,6 @@
 
         if (e.target.closest("[data-ws-check]") && state.selectedRepo) {
           const [owner, repo] = state.selectedRepo.split("/", 2);
-          const patchEl = document.getElementById("ws-patch-input");
           state.wsBusy = true;
           refreshWorkspace();
           try {
@@ -2819,9 +2938,9 @@
               method: "POST",
               credentials: "same-origin",
               headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ patch: patchEl ? patchEl.value : "" })
+              body: JSON.stringify({ patch: state.patchDraft || "" })
             });
-            const body = await res.json();
+            const body = await parseJsonSafe(res);
             if (!res.ok) throw new Error(body.detail || `HTTP ${res.status}`);
             state.checkResult = body;
           } catch (err) {
@@ -2843,9 +2962,9 @@
 
         if (e.target.closest("[data-ws-save-note]") && state.selectedRepo) {
           const [owner, repo] = state.selectedRepo.split("/", 2);
-          const kind = (document.getElementById("ws-note-kind") || {}).value || "dead_end";
-          const task = (document.getElementById("ws-note-task") || {}).value || "general";
-          const text = ((document.getElementById("ws-note-text") || {}).value || "").trim();
+          const kind = state.noteKind || "dead_end";
+          const task = state.noteTask || "general";
+          const text = (state.noteText || "").trim();
           if (text.length < 3) {
             pushWarning({
               id: "ws-note-short",
@@ -2853,7 +2972,7 @@
               title: "Note is too short",
               source: "Live Workspace form",
               detail: "Write at least 3 characters describing the failed idea or note.",
-              recovery: "Add a short sentence and press Save to memory again."
+              recovery: "Add a short sentence and press Save note again."
             }, true);
             return;
           }
@@ -2867,9 +2986,11 @@
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({ kind, task, text })
             });
-            const body = await res.json();
+            const body = await parseJsonSafe(res);
             if (!res.ok) throw new Error(body.detail || `HTTP ${res.status}`);
-            state.saveFeedback = "Saved safely!";
+            state.saveFeedback = "Saved to memory!";
+            state.noteTask = "";
+            state.noteText = "";
             await loadRepoMemories();
           } catch (err) {
             pushWarning({
@@ -3134,17 +3255,33 @@
       });
 
       appEl.addEventListener("change", async (e) => {
-        if (e.target && e.target.id === "ws-repo-select") {
+        if (!e.target) return;
+        if (e.target.id === "ws-repo-select") {
           state.selectedRepo = e.target.value;
           state.checkResult = null;
           state.saveFeedback = "";
           state.repoMemories = [];
           await loadRepoMemories();
+        } else if (e.target.id === "ws-note-kind") {
+          state.noteKind = e.target.value;
         }
       });
 
       appEl.addEventListener("input", (e) => {
-        if (e.target && e.target.id === "audit-search" && state.data) {
+        if (!e.target) return;
+        if (e.target.id === "ws-patch-input") {
+          state.patchDraft = e.target.value;
+          return;
+        }
+        if (e.target.id === "ws-note-task") {
+          state.noteTask = e.target.value;
+          return;
+        }
+        if (e.target.id === "ws-note-text") {
+          state.noteText = e.target.value;
+          return;
+        }
+        if (e.target.id === "audit-search" && state.data) {
           state.auditQuery = e.target.value;
           const tbody = document.getElementById("audit-tbody");
           if (tbody) tbody.innerHTML = auditRowsMarkup();
