@@ -1,0 +1,336 @@
+{
+  "schema_version": "1.0",
+  "generated_at": "2026-12-18T16:17:20.620080+00:00",
+  "project": "memcode",
+  "product": "RelayMemory",
+  "team_id": "team_relaymemory",
+  "commit_hash": "4d1ce1b",
+  "sources_status": {
+    "baseline_present": true,
+    "agent_a_present": true,
+    "memory_on_present": false,
+    "missing_artifacts": [
+      "metrics/memory_on.json"
+    ],
+    "live_memories_queried": false
+  },
+  "baseline": {
+    "mode": "memory_off_baseline",
+    "steps_taken": 4,
+    "dead_ends_hit": 2,
+    "elapsed_seconds": 9.674,
+    "estimated_tokens": 5510,
+    "steps": [
+      {
+        "strategy": "seeded_bug",
+        "exit_code": 1,
+        "estimated_tokens": 1562
+      },
+      {
+        "strategy": "dead_end_1",
+        "exit_code": 1,
+        "estimated_tokens": 1397
+      },
+      {
+        "strategy": "dead_end_2",
+        "exit_code": 1,
+        "estimated_tokens": 1396
+      },
+      {
+        "strategy": "working_v1",
+        "exit_code": 0,
+        "estimated_tokens": 1155
+      }
+    ]
+  },
+  "memory_on": null,
+  "roi": {
+    "status": "awaiting_memory_on",
+    "note": "metrics/memory_on.json has not been recorded yet. Baseline and Agent A artifacts are loaded directly from metrics/. Run Agent B with Memory On and save metrics/memory_on.json to compute verified savings deltas.",
+    "usd_per_1m_tokens": 3.0,
+    "pricing_label": "$3.00 / 1M tokens (blended input & reasoning assumption)",
+    "baseline_estimated_usd": 0.01653,
+    "steps_saved": null,
+    "steps_saved_pct": null,
+    "elapsed_seconds_saved": null,
+    "dead_ends_skipped": null,
+    "estimated_tokens_saved": null,
+    "estimated_tokens_saved_pct": null,
+    "estimated_usd_saved": null
+  },
+  "break_even": {
+    "lookup_overhead_seconds_range": [
+      1.0,
+      2.0
+    ],
+    "lookup_overhead_tokens_range": [
+      600,
+      1000
+    ],
+    "model_constants": {
+      "prompt_base_tokens": 650,
+      "reasoning_tokens_per_step": 480
+    },
+    "source_note": "Overhead constants match scripts/compare_runs.py; multi-step baseline uses metrics/baseline.json (5,510 estimated tokens across 4 steps).",
+    "scenarios": [
+      {
+        "label": "Trivial 1-line typo / missing import",
+        "complexity": "1 step \u00b7 0 dead ends",
+        "memory_off_tokens": 1130,
+        "memory_on_tokens": 1930,
+        "verdict": "loss",
+        "summary": "Briefing round-trip adds ~1\u20132s and ~600\u20131,000 tokens with nothing to skip."
+      },
+      {
+        "label": "Targeted bug with 1 prior dead end",
+        "complexity": "2 steps \u00b7 1 dead end",
+        "memory_off_tokens": 2510,
+        "memory_on_tokens": 2050,
+        "verdict": "breakeven_win",
+        "summary": "Skipping one failed loop roughly pays for lookup overhead and saves elapsed time."
+      },
+      {
+        "label": "Multi-step debugging (repo baseline)",
+        "complexity": "4 steps \u00b7 2 dead ends",
+        "memory_off_tokens": 5510,
+        "memory_on_tokens": 2080,
+        "verdict": "win",
+        "summary": "Recalling dead ends and schema gotchas avoids repeated test-fail cycles."
+      }
+    ]
+  },
+  "dead_end_graveyard": [
+    {
+      "id": "dead_end_1",
+      "title": "canonicalize_event \u00b7 dead_end_1",
+      "summary": "sort_keys=True only fails null stripping",
+      "error_signature": "..F [100%]\n================================== FAILURES ===================================\n____________ test_n",
+      "exit_code": 1,
+      "estimated_tokens": 1397,
+      "command": "python -m pytest -q",
+      "commit_hash": "4d1ce1b",
+      "source_id": "330073a5df274d2b8a0cab340660dd1a",
+      "status": "learned",
+      "project": "memcode",
+      "redacted_secrets": []
+    },
+    {
+      "id": "dead_end_2",
+      "title": "canonicalize_event \u00b7 dead_end_2",
+      "summary": "sorting lists breaks tag order",
+      "error_signature": ".F. [100%]\n================================== FAILURES ===================================\n_____________ test_",
+      "exit_code": 1,
+      "estimated_tokens": 1396,
+      "command": "python -m pytest -q",
+      "commit_hash": "4d1ce1b",
+      "source_id": "e5d19fa4971249ab89962d60001a7a74",
+      "status": "learned",
+      "project": "memcode",
+      "redacted_secrets": []
+    }
+  ],
+  "skill_lifecycle": {
+    "stages": [
+      {
+        "id": "proposed",
+        "label": "Proposed",
+        "state": "completed",
+        "detail": "Learned from Agent A session (source_id=8bf7934a251a4f06bd207f5747afb8b6).",
+        "meta": "canonicalize_event"
+      },
+      {
+        "id": "pending_review",
+        "label": "Pending Review",
+        "state": "current",
+        "detail": "Awaiting human reviewer approval in Geniffy Skills -> Review.",
+        "meta": "Human governance gate"
+      },
+      {
+        "id": "verified",
+        "label": "Verified (exit code 0)",
+        "state": "completed",
+        "detail": "Command `python -m pytest -q` exited 0 at commit 4d1ce1b.",
+        "meta": "commit 4d1ce1b"
+      },
+      {
+        "id": "active",
+        "label": "Active",
+        "state": "pending",
+        "detail": "Will transition to Active once Agent B verifies recall in metrics/memory_on.json.",
+        "meta": "Cross-tool recall"
+      },
+      {
+        "id": "invalidated",
+        "label": "Invalidated via correct()",
+        "state": "ready",
+        "detail": "Armed for config drift (e.g., MEMCODE_CANONICAL_MODE=v2 invalidates working_v1).",
+        "meta": "memory.correct()"
+      }
+    ],
+    "verified_fix": {
+      "source_id": "8bf7934a251a4f06bd207f5747afb8b6",
+      "status": "learned",
+      "command": "python -m pytest -q",
+      "exit_code": 0,
+      "commit_hash": "4d1ce1b",
+      "task": "canonicalize_event",
+      "project": "memcode"
+    },
+    "handoff": {
+      "source_id": "23435668d35c471d8003847d53edfb52",
+      "note": "DONE: Verified canonicalize_event fix _clean_v1 via `python -m pytest -q` (exit_code=0, commit=4d1ce1b).\nNEXT: Approve learned skill in Geniffy Skills -> Review, run Agent B in a fresh session, then test stale-fix invalidation by toggling MEMCODE_CANONICAL_MODE=v2 in demo-app/config.py.\nBROKEN: dead_end_1 (sort_keys=True only fails null stripping) and dead_end_2 (sorting lists breaks tag order)."
+    }
+  },
+  "audit": {
+    "total_requests": 10,
+    "recent_requests": [
+      {
+        "timestamp": "2026-12-18T14:18:59.216551+00:00",
+        "method": "GET",
+        "path": "/v1/sources/23435668d35c471d8003847d53edfb52",
+        "status_code": 200,
+        "x_request_id": "5d908007-e0c7-4f60-83df-b0a87b67a216",
+        "space": "team_relaymemory",
+        "origin": "agent_a.json"
+      },
+      {
+        "timestamp": "2026-12-18T14:18:31.714506+00:00",
+        "method": "POST",
+        "path": "/v1/memories",
+        "status_code": 201,
+        "x_request_id": "5c54cde6-627e-4476-be87-6025d2367351",
+        "space": "team_relaymemory",
+        "origin": "agent_a.json"
+      },
+      {
+        "timestamp": "2026-12-18T14:18:30.573072+00:00",
+        "method": "GET",
+        "path": "/v1/sources/8bf7934a251a4f06bd207f5747afb8b6",
+        "status_code": 200,
+        "x_request_id": "ba5ed695-5e44-49b7-8e84-5048982f0b0a",
+        "space": "team_relaymemory",
+        "origin": "agent_a.json"
+      },
+      {
+        "timestamp": "2026-12-18T14:18:18.608959+00:00",
+        "method": "GET",
+        "path": "/v1/sources/8bf7934a251a4f06bd207f5747afb8b6",
+        "status_code": 200,
+        "x_request_id": "4f5d7318-dd29-4222-b790-ae0197aa6725",
+        "space": "team_relaymemory",
+        "origin": "agent_a.json"
+      },
+      {
+        "timestamp": "2026-12-18T14:17:48.442150+00:00",
+        "method": "POST",
+        "path": "/v1/memories",
+        "status_code": 201,
+        "x_request_id": "68aba11e-52a0-4a13-8aff-633e5365c08b",
+        "space": "team_relaymemory",
+        "origin": "agent_a.json"
+      },
+      {
+        "timestamp": "2026-12-18T14:17:45.320828+00:00",
+        "method": "GET",
+        "path": "/v1/sources/e5d19fa4971249ab89962d60001a7a74",
+        "status_code": 200,
+        "x_request_id": "7e58a701-da31-447c-965f-f24335b546ff",
+        "space": "team_relaymemory",
+        "origin": "agent_a.json"
+      },
+      {
+        "timestamp": "2026-12-18T14:17:24.407736+00:00",
+        "method": "POST",
+        "path": "/v1/memories",
+        "status_code": 201,
+        "x_request_id": "674a4142-ae45-49b5-8e92-290e56238dc3",
+        "space": "team_relaymemory",
+        "origin": "agent_a.json"
+      },
+      {
+        "timestamp": "2026-12-18T14:17:21.098863+00:00",
+        "method": "GET",
+        "path": "/v1/sources/330073a5df274d2b8a0cab340660dd1a",
+        "status_code": 200,
+        "x_request_id": "b220e3d0-6293-46d8-a014-22818588e781",
+        "space": "team_relaymemory",
+        "origin": "agent_a.json"
+      },
+      {
+        "timestamp": "2026-12-18T14:17:06.402375+00:00",
+        "method": "POST",
+        "path": "/v1/memories",
+        "status_code": 201,
+        "x_request_id": "9bd29864-1f77-46f2-adae-85557225fe60",
+        "space": "team_relaymemory",
+        "origin": "agent_a.json"
+      },
+      {
+        "timestamp": "2026-12-18T14:17:02.695364+00:00",
+        "method": "POST",
+        "path": "/v1/briefing",
+        "status_code": 200,
+        "x_request_id": "bb7b1214-0a90-4fa5-8d1e-ea6188405f18",
+        "space": "team_relaymemory",
+        "origin": "agent_a.json"
+      }
+    ],
+    "secret_scrubber": {
+      "active": true,
+      "badge": "Active \u2014 0 leaks",
+      "source_redactions_recorded": 0,
+      "export_scrub_findings": 0,
+      "controls": [
+        "GENIFFY_API_KEY server/terminal-side only",
+        "Regex + Shannon entropy + .env value blocklist",
+        "exit_code == 0 proof-gate on working_fix writes",
+        "X-Request-ID audit hook on every HTTP response"
+      ]
+    }
+  },
+  "rbac_preview": {
+    "is_preview": true,
+    "note": "Packaging & access-control architecture preview illustrating scoped key isolation across Geniffy spaces.",
+    "tiers": [
+      {
+        "name": "Free Solo",
+        "audience": "Individual developers",
+        "spaces": "1 isolated repo space",
+        "governance": "Self-review + proof-gate",
+        "retention": "30-day audit trail"
+      },
+      {
+        "name": "Pro Team",
+        "audience": "Shipping engineering teams",
+        "spaces": "Multi-repo spaces (per team/repo)",
+        "governance": "Skills -> Review gate + PR Guardrail CI",
+        "retention": "1-year X-Request-ID provenance",
+        "featured": true
+      },
+      {
+        "name": "Enterprise",
+        "audience": "Regulated orgs & platform teams",
+        "spaces": "Org-isolated namespaces + SSO/SCIM",
+        "governance": "Custom policy gates + strict secret blocking",
+        "retention": "Configurable retention & export"
+      }
+    ],
+    "roles": [
+      {
+        "role": "Admin",
+        "scope": "org:* / repo:*",
+        "permissions": "Approve/revoke skills, rotate scoped keys, run forget_space(), export audit logs"
+      },
+      {
+        "role": "Contributor",
+        "scope": "repo:<assigned>",
+        "permissions": "recall(), proof-gated remember(), log dead ends, invalidate via correct()"
+      },
+      {
+        "role": "Read-Only",
+        "scope": "repo:<assigned> (CI/PR)",
+        "permissions": "recall() only for PR guardrail checks & dashboard inspection (no writes)"
+      }
+    ]
+  }
+}

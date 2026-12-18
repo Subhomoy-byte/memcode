@@ -1,0 +1,1815 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="description" content="RelayMemory read-only operational dashboard for shared coding agent memory, proof-gated fixes, dead-end avoidance, and X-Request-ID provenance." />
+  <title>RelayMemory — Shared Memory for Coding Agents</title>
+  <style>
+    :root {
+      color-scheme: light;
+
+      /* Calm matte architectural palette (high contrast, zero neon) */
+      --bg-page: #f4f5f7;
+      --bg-surface: #ffffff;
+      --bg-subtle: #f8f9fb;
+      --bg-inset: #f0f2f5;
+      --bg-hover: #f5f7fa;
+
+      --line-faint: rgba(17, 24, 39, 0.06);
+      --line: rgba(17, 24, 39, 0.10);
+      --line-strong: rgba(17, 24, 39, 0.18);
+
+      --ink: #11161d;
+      --ink-2: #3c4654;
+      --ink-3: #5b6675;
+      --accent: #1d3550;
+      --accent-soft: #eef2f6;
+
+      /* Restrained semantic states (all >= 4.5:1 on tinted bg) */
+      --ok-ink: #14533c;
+      --ok-bg: #eaf4ef;
+      --ok-line: #c2dfd1;
+      --ok-bar: #286e54;
+
+      --bad-ink: #7f2431;
+      --bad-bg: #f9edf0;
+      --bad-line: #e7c8ce;
+      --bad-bar: #9d3e4c;
+
+      --warn-ink: #6f4912;
+      --warn-bg: #faf2e3;
+      --warn-line: #e7d1ab;
+
+      --r-sheet: 12px;
+      --r-ctrl: 8px;
+      --r-code: 5px;
+      --r-pill: 999px;
+
+      --shadow-sheet: 0 1px 2px rgba(17, 24, 39, 0.04), 0 4px 12px -4px rgba(17, 24, 39, 0.05);
+      --shadow-ctrl: 0 1px 2px rgba(17, 24, 39, 0.06);
+
+      --sans: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", system-ui, sans-serif;
+      --mono: "SF Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+      --ease: cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    html {
+      scroll-behavior: smooth;
+      -webkit-text-size-adjust: 100%;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: var(--sans);
+      font-size: 14px;
+      line-height: 1.5;
+      color: var(--ink);
+      background: var(--bg-page);
+      -webkit-font-smoothing: antialiased;
+      text-rendering: optimizeLegibility;
+      caret-color: var(--accent);
+    }
+
+    ::selection {
+      background: rgba(29, 53, 80, 0.14);
+      color: var(--ink);
+    }
+
+    :focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+      border-radius: 5px;
+    }
+
+    /* Single lightweight frosted topbar (the ONLY backdrop-filter layer on page for 60-120fps scrolling) */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      background: rgba(255, 255, 255, 0.88);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border-bottom: 1px solid var(--line);
+    }
+
+    .topbar-inner {
+      max-width: 1200px;
+      margin: 0 auto;
+      padding: 0 24px;
+      min-height: 54px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 20px;
+    }
+
+    .brand-group {
+      display: flex;
+      align-items: center;
+      gap: 20px;
+      min-width: 0;
+    }
+
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 9px;
+      text-decoration: none;
+      color: var(--ink);
+      font-weight: 650;
+      font-size: 14.5px;
+      letter-spacing: -0.02em;
+      white-space: nowrap;
+    }
+
+    .brand-mark {
+      width: 24px;
+      height: 24px;
+      border-radius: 6px;
+      background: var(--ink);
+      color: #fff;
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+    }
+
+    .topnav {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .topnav a {
+      text-decoration: none;
+      color: var(--ink-3);
+      font-size: 13px;
+      font-weight: 500;
+      padding: 6px 9px;
+      border-radius: 6px;
+      white-space: nowrap;
+      transition: color 140ms var(--ease), background 140ms var(--ease);
+    }
+
+    .topnav a:hover {
+      color: var(--ink);
+      background: var(--bg-inset);
+    }
+
+    .topbar-status {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+
+    /* Compact badge primitive */
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 3px 8px;
+      border-radius: var(--r-code);
+      font-size: 11.5px;
+      font-weight: 550;
+      line-height: 1.3;
+      white-space: nowrap;
+      background: var(--bg-inset);
+      border: 1px solid var(--line);
+      color: var(--ink-2);
+    }
+
+    .badge-mono {
+      font-family: var(--mono);
+      font-weight: 500;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .badge-ok {
+      background: var(--ok-bg);
+      border-color: var(--ok-line);
+      color: var(--ok-ink);
+    }
+
+    .badge-bad {
+      background: var(--bad-bg);
+      border-color: var(--bad-line);
+      color: var(--bad-ink);
+    }
+
+    .badge-warn {
+      background: var(--warn-bg);
+      border-color: var(--warn-line);
+      color: var(--warn-ink);
+    }
+
+    .dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: currentColor;
+      flex-shrink: 0;
+    }
+
+    /* Layout shell */
+    .shell {
+      max-width: 1200px;
+      margin: 0 auto;
+      padding: 32px 24px 64px;
+      display: flex;
+      flex-direction: column;
+      gap: 24px;
+    }
+
+    /* Editorial page masthead */
+    .masthead {
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 24px;
+      flex-wrap: wrap;
+      padding-bottom: 4px;
+    }
+
+    .masthead h1 {
+      margin: 0;
+      font-size: 26px;
+      font-weight: 650;
+      letter-spacing: -0.03em;
+      line-height: 1.18;
+      color: var(--ink);
+    }
+
+    .masthead p {
+      margin: 6px 0 0;
+      font-size: 14px;
+      color: var(--ink-2);
+      max-width: 64ch;
+    }
+
+    .masthead-meta {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 3px;
+      font-size: 12px;
+      color: var(--ink-3);
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+
+    /* Honest notice bar */
+    .notice {
+      display: flex;
+      align-items: flex-start;
+      gap: 10px;
+      padding: 12px 16px;
+      border-radius: var(--r-sheet);
+      background: var(--warn-bg);
+      border: 1px solid var(--warn-line);
+      color: var(--warn-ink);
+      font-size: 13px;
+      line-height: 1.48;
+    }
+
+    .notice.is-ok {
+      background: var(--ok-bg);
+      border-color: var(--ok-line);
+      color: var(--ok-ink);
+    }
+
+    .notice svg {
+      flex-shrink: 0;
+      margin-top: 2px;
+    }
+
+    .notice code {
+      font-family: var(--mono);
+      font-size: 12px;
+      background: rgba(255, 255, 255, 0.7);
+      padding: 1px 5px;
+      border-radius: 4px;
+      border: 1px solid var(--line);
+    }
+
+    /* Matte architectural sheet (no heavy blur, fast paint, subtle depth) */
+    .sheet {
+      background: var(--bg-surface);
+      border: 1px solid var(--line);
+      border-radius: var(--r-sheet);
+      box-shadow: var(--shadow-sheet);
+      overflow: hidden;
+      contain: layout style;
+    }
+
+    .sheet-defer {
+      content-visibility: auto;
+      contain-intrinsic-size: auto 340px;
+    }
+
+    .sheet-head {
+      padding: 18px 22px;
+      border-bottom: 1px solid var(--line-faint);
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+    }
+
+    .sheet-title {
+      margin: 0;
+      font-size: 15px;
+      font-weight: 600;
+      letter-spacing: -0.015em;
+      color: var(--ink);
+    }
+
+    .sheet-desc {
+      margin: 3px 0 0;
+      font-size: 13px;
+      color: var(--ink-3);
+      max-width: 66ch;
+    }
+
+    .sheet-body {
+      padding: 20px 22px;
+    }
+
+    .sheet-foot {
+      padding: 11px 22px;
+      background: var(--bg-subtle);
+      border-top: 1px solid var(--line-faint);
+      font-size: 12px;
+      color: var(--ink-3);
+      display: flex;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .sheet-foot code {
+      font-family: var(--mono);
+      font-size: 11.5px;
+      color: var(--ink-2);
+    }
+
+    /* Segmented control */
+    .seg {
+      display: inline-flex;
+      padding: 2px;
+      border-radius: var(--r-ctrl);
+      background: var(--bg-inset);
+      border: 1px solid var(--line);
+      gap: 2px;
+    }
+
+    .seg button {
+      border: 0;
+      background: transparent;
+      color: var(--ink-3);
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 500;
+      padding: 4px 9px;
+      border-radius: 6px;
+      cursor: pointer;
+      font-variant-numeric: tabular-nums;
+      transition: background 120ms var(--ease), color 120ms var(--ease);
+    }
+
+    .seg button:hover {
+      color: var(--ink);
+    }
+
+    .seg button[aria-pressed="true"] {
+      background: var(--bg-surface);
+      color: var(--ink);
+      box-shadow: var(--shadow-ctrl);
+    }
+
+    /* Hairline-divided KPI strip (single cohesive sheet, NOT 5 loose bubbly cards) */
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      border-bottom: 1px solid var(--line-faint);
+    }
+
+    .kpi-cell {
+      padding: 20px 22px;
+      border-right: 1px solid var(--line-faint);
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      min-width: 0;
+    }
+
+    .kpi-cell:last-child {
+      border-right: 0;
+    }
+
+    .kpi-label {
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--ink-3);
+    }
+
+    .kpi-val {
+      font-size: 23px;
+      font-weight: 650;
+      letter-spacing: -0.025em;
+      font-variant-numeric: tabular-nums;
+      color: var(--ink);
+      line-height: 1.15;
+    }
+
+    .kpi-val.is-await {
+      font-size: 15px;
+      font-weight: 550;
+      color: var(--ink-3);
+      letter-spacing: -0.01em;
+    }
+
+    .kpi-sub {
+      font-size: 12px;
+      color: var(--ink-3);
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Baseline horizontal trace */
+    .trace-wrap {
+      padding: 16px 22px 20px;
+      display: grid;
+      grid-template-columns: 230px 1fr;
+      gap: 20px;
+      align-items: center;
+    }
+
+    .trace-label {
+      font-size: 12.5px;
+      color: var(--ink-3);
+    }
+
+    .trace-label strong {
+      display: block;
+      font-size: 13px;
+      color: var(--ink);
+      margin-bottom: 2px;
+    }
+
+    .trace-bars {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 12px;
+    }
+
+    .trace-item {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      min-width: 0;
+    }
+
+    .trace-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      font-family: var(--mono);
+      font-size: 11.5px;
+      color: var(--ink);
+    }
+
+    .bar-track {
+      height: 5px;
+      border-radius: var(--r-pill);
+      background: var(--bg-inset);
+      overflow: hidden;
+    }
+
+    .bar-fill {
+      height: 100%;
+      border-radius: var(--r-pill);
+      background: #64748b;
+    }
+
+    .bar-fill.is-bad { background: var(--bad-bar); }
+    .bar-fill.is-ok { background: var(--ok-bar); }
+    .bar-fill.is-accent { background: var(--accent); }
+    .bar-fill.is-muted { background: #9ca3af; }
+
+    .trace-tok {
+      font-size: 11.5px;
+      color: var(--ink-3);
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Two-column analytical band */
+    .split {
+      display: grid;
+      grid-template-columns: 1.15fr 0.85fr;
+      gap: 24px;
+      align-items: start;
+    }
+
+    /* Dead-end graveyard rows (hairline-divided list, no nested cards) */
+    .grave-row {
+      padding: 18px 22px;
+      border-bottom: 1px solid var(--line-faint);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .grave-row:last-child {
+      border-bottom: 0;
+    }
+
+    .grave-top {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .grave-title {
+      margin: 0;
+      font-family: var(--mono);
+      font-size: 13.5px;
+      font-weight: 600;
+      color: var(--ink-2);
+      text-decoration: line-through;
+      text-decoration-color: rgba(127, 36, 49, 0.52);
+      text-decoration-thickness: 1.5px;
+    }
+
+    .grave-summary {
+      margin: 0;
+      font-size: 13.5px;
+      color: var(--ink-2);
+    }
+
+    .meta-line {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      font-size: 12px;
+      color: var(--ink-3);
+    }
+
+    .disclosure-btn {
+      align-self: flex-start;
+      border: 1px solid var(--line);
+      background: var(--bg-subtle);
+      color: var(--ink-2);
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 500;
+      padding: 4px 10px;
+      border-radius: 6px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: background 120ms var(--ease), border-color 120ms var(--ease), color 120ms var(--ease);
+    }
+
+    .disclosure-btn:hover {
+      background: var(--bg-inset);
+      border-color: var(--line-strong);
+      color: var(--ink);
+    }
+
+    .sig-pre {
+      margin: 0;
+      padding: 12px 14px;
+      border-radius: var(--r-ctrl);
+      background: var(--bg-subtle);
+      border: 1px solid var(--line);
+      font-family: var(--mono);
+      font-size: 11.5px;
+      line-height: 1.52;
+      color: var(--ink);
+      overflow-x: auto;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    .sig-pre[hidden] {
+      display: none;
+    }
+
+    /* Break-even rows */
+    .be-row {
+      padding: 16px 22px;
+      border-bottom: 1px solid var(--line-faint);
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+    }
+
+    .be-row:last-child {
+      border-bottom: 0;
+    }
+
+    .be-top {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .be-name {
+      margin: 0;
+      font-size: 13.5px;
+      font-weight: 600;
+      color: var(--ink);
+    }
+
+    .be-sub {
+      font-size: 12px;
+      color: var(--ink-3);
+      margin-top: 1px;
+    }
+
+    .be-bars {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .be-line {
+      display: grid;
+      grid-template-columns: 74px 1fr 64px;
+      align-items: center;
+      gap: 8px;
+      font-size: 11.5px;
+      color: var(--ink-3);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .be-line .bar-track {
+      height: 6px;
+    }
+
+    .be-copy {
+      margin: 0;
+      font-size: 12px;
+      color: var(--ink-2);
+    }
+
+    /* Lifecycle stepper (single divided bar) */
+    .stepper {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      border-bottom: 1px solid var(--line-faint);
+    }
+
+    .stage-tab {
+      position: relative;
+      appearance: none;
+      border: 0;
+      border-right: 1px solid var(--line-faint);
+      background: var(--bg-surface);
+      padding: 16px 18px;
+      text-align: left;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      font-family: inherit;
+      transition: background 120ms var(--ease);
+    }
+
+    .stage-tab:last-child {
+      border-right: 0;
+    }
+
+    .stage-tab:hover {
+      background: var(--bg-hover);
+    }
+
+    .stage-tab[aria-selected="true"] {
+      background: var(--bg-subtle);
+      box-shadow: inset 0 -2px 0 var(--accent);
+    }
+
+    .stage-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .stage-dot {
+      width: 20px;
+      height: 20px;
+      border-radius: 50%;
+      display: grid;
+      place-items: center;
+      border: 1px solid var(--line-strong);
+      background: var(--bg-inset);
+      color: var(--ink-3);
+      flex-shrink: 0;
+    }
+
+    .stage-dot.is-completed {
+      background: var(--ok-bg);
+      border-color: var(--ok-line);
+      color: var(--ok-ink);
+    }
+
+    .stage-dot.is-current {
+      background: var(--warn-bg);
+      border-color: var(--warn-line);
+      color: var(--warn-ink);
+    }
+
+    .stage-dot.is-invalidated {
+      background: var(--bad-bg);
+      border-color: var(--bad-line);
+      color: var(--bad-ink);
+    }
+
+    .stage-name {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--ink);
+      line-height: 1.3;
+    }
+
+    .stage-meta {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--ink-3);
+    }
+
+    .stage-detail {
+      padding: 16px 22px;
+      background: var(--bg-subtle);
+      border-bottom: 1px solid var(--line-faint);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-wrap: wrap;
+      font-size: 13px;
+      color: var(--ink-2);
+    }
+
+    .stage-detail strong {
+      color: var(--ink);
+    }
+
+    .handoff-row {
+      padding: 16px 22px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .handoff-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--ink-2);
+      flex-wrap: wrap;
+    }
+
+    .handoff-pre {
+      margin: 0;
+      font-family: var(--mono);
+      font-size: 12px;
+      line-height: 1.56;
+      color: var(--ink-2);
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    /* Audit table */
+    .audit-toolbar {
+      padding: 12px 22px;
+      background: var(--bg-subtle);
+      border-bottom: 1px solid var(--line-faint);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .search-wrap {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+    }
+
+    .search-input {
+      appearance: none;
+      width: 248px;
+      padding: 6px 34px 6px 11px;
+      border: 1px solid var(--line);
+      border-radius: var(--r-ctrl);
+      background: var(--bg-surface);
+      font-family: inherit;
+      font-size: 12.5px;
+      color: var(--ink);
+      transition: border-color 120ms var(--ease);
+    }
+
+    .search-input::placeholder {
+      color: var(--ink-3);
+    }
+
+    .search-input:focus {
+      outline: 2px solid var(--accent);
+      outline-offset: 0;
+      border-color: var(--accent);
+    }
+
+    .kbd-hint {
+      position: absolute;
+      right: 8px;
+      font-family: var(--mono);
+      font-size: 10.5px;
+      color: var(--ink-3);
+      background: var(--bg-inset);
+      border: 1px solid var(--line);
+      border-radius: 4px;
+      padding: 0 4px;
+      pointer-events: none;
+    }
+
+    .table-scroll {
+      overflow-x: auto;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      min-width: 720px;
+      font-size: 12.5px;
+    }
+
+    thead th {
+      text-align: left;
+      padding: 10px 18px;
+      font-size: 11.5px;
+      font-weight: 600;
+      color: var(--ink-3);
+      background: var(--bg-surface);
+      border-bottom: 1px solid var(--line);
+      white-space: nowrap;
+    }
+
+    tbody td {
+      padding: 10px 18px;
+      border-bottom: 1px solid var(--line-faint);
+      color: var(--ink-2);
+      font-variant-numeric: tabular-nums;
+      vertical-align: middle;
+    }
+
+    tbody tr:last-child td {
+      border-bottom: 0;
+    }
+
+    tbody tr:hover {
+      background: var(--bg-hover);
+    }
+
+    .mono {
+      font-family: var(--mono);
+      font-size: 11.5px;
+      color: var(--ink);
+    }
+
+    .copy-btn {
+      border: 1px solid var(--line);
+      background: var(--bg-subtle);
+      color: var(--ink-2);
+      font-family: var(--mono);
+      font-size: 11.5px;
+      padding: 3px 8px;
+      border-radius: 5px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: background 120ms var(--ease), border-color 120ms var(--ease);
+    }
+
+    .copy-btn:hover {
+      background: var(--bg-inset);
+      border-color: var(--line-strong);
+      color: var(--ink);
+    }
+
+    .copy-btn.is-copied {
+      background: var(--ok-bg);
+      border-color: var(--ok-line);
+      color: var(--ok-ink);
+    }
+
+    .guardrail-strip {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      padding: 12px 22px;
+      border-bottom: 1px solid var(--line-faint);
+    }
+
+    /* Tiers & RBAC (clean hairline-divided columns) */
+    .tier-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      border-bottom: 1px solid var(--line-faint);
+    }
+
+    .tier-col {
+      padding: 20px 22px;
+      border-right: 1px solid var(--line-faint);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .tier-col:last-child {
+      border-right: 0;
+    }
+
+    .tier-col.is-featured {
+      background: #f9fbfd;
+    }
+
+    .tier-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .tier-name {
+      margin: 0;
+      font-size: 14.5px;
+      font-weight: 600;
+      color: var(--ink);
+    }
+
+    .tier-aud {
+      margin: 0;
+      font-size: 12.5px;
+      color: var(--ink-3);
+    }
+
+    .tier-feats {
+      list-style: none;
+      margin: 4px 0 0;
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      font-size: 12.5px;
+      color: var(--ink-2);
+    }
+
+    .tier-feats li {
+      display: flex;
+      align-items: flex-start;
+      gap: 7px;
+    }
+
+    .tier-feats svg {
+      flex-shrink: 0;
+      margin-top: 2px;
+      color: var(--accent);
+    }
+
+    .rbac-head {
+      padding: 12px 22px;
+      background: var(--bg-subtle);
+      border-bottom: 1px solid var(--line-faint);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .rbac-head h3 {
+      margin: 0;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--ink);
+    }
+
+    .role-grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+
+    .role-cell {
+      padding: 16px 22px;
+      border-right: 1px solid var(--line-faint);
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      transition: background 120ms var(--ease);
+    }
+
+    .role-cell:last-child {
+      border-right: 0;
+    }
+
+    .role-cell.is-active {
+      background: var(--accent-soft);
+    }
+
+    .role-cell.is-dim {
+      opacity: 0.55;
+    }
+
+    .role-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .role-name {
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--ink);
+    }
+
+    .role-scope {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--ink-3);
+    }
+
+    .role-perms {
+      margin: 0;
+      font-size: 12px;
+      color: var(--ink-2);
+      line-height: 1.48;
+    }
+
+    .footer {
+      text-align: center;
+      font-size: 12px;
+      color: var(--ink-3);
+      padding-top: 4px;
+    }
+
+    .footer code {
+      font-family: var(--mono);
+      font-size: 11.5px;
+    }
+
+    /* Loading skeleton (minimal CPU) */
+    .skel-bar {
+      height: 14px;
+      border-radius: 6px;
+      background: var(--bg-inset);
+      margin-bottom: 10px;
+    }
+
+    .error-box {
+      max-width: 640px;
+      margin: 48px auto;
+      padding: 24px;
+      border-radius: var(--r-sheet);
+      background: var(--bg-surface);
+      border: 1px solid var(--bad-line);
+      box-shadow: var(--shadow-sheet);
+    }
+
+    .error-box h2 {
+      margin: 0 0 8px;
+      font-size: 17px;
+      color: var(--bad-ink);
+    }
+
+    .error-box pre {
+      background: var(--bg-subtle);
+      border: 1px solid var(--line);
+      padding: 12px;
+      border-radius: var(--r-ctrl);
+      font-family: var(--mono);
+      font-size: 12px;
+      overflow-x: auto;
+    }
+
+    @media (max-width: 1020px) {
+      .kpi-grid {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+      }
+      .kpi-cell:nth-child(3n) {
+        border-right: 0;
+      }
+      .kpi-cell {
+        border-bottom: 1px solid var(--line-faint);
+      }
+      .split {
+        grid-template-columns: 1fr;
+      }
+      .trace-wrap {
+        grid-template-columns: 1fr;
+      }
+      .stepper {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+      .stage-tab {
+        border-bottom: 1px solid var(--line-faint);
+      }
+      .tier-grid,
+      .role-grid {
+        grid-template-columns: 1fr;
+      }
+      .tier-col,
+      .role-cell {
+        border-right: 0;
+        border-bottom: 1px solid var(--line-faint);
+      }
+      .tier-col:last-child,
+      .role-cell:last-child {
+        border-bottom: 0;
+      }
+    }
+
+    @media (max-width: 720px) {
+      .topnav {
+        display: none;
+      }
+      .topbar-inner {
+        padding: 10px 16px;
+        flex-wrap: wrap;
+        gap: 10px;
+      }
+      .shell {
+        padding: 20px 14px 48px;
+      }
+      .masthead h1 {
+        font-size: 22px;
+      }
+      .masthead-meta {
+        align-items: flex-start;
+      }
+      .kpi-grid,
+      .trace-bars,
+      .stepper {
+        grid-template-columns: 1fr;
+      }
+      .kpi-cell,
+      .stage-tab {
+        border-right: 0;
+      }
+      .search-input {
+        width: 100%;
+      }
+      .search-wrap {
+        width: 100%;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      * {
+        transition-duration: 0ms !important;
+        scroll-behavior: auto !important;
+      }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand-group">
+        <a class="brand" href="#top">
+          <span class="brand-mark" aria-hidden="true">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="6" cy="6" r="2.5"></circle>
+              <circle cx="18" cy="18" r="2.5"></circle>
+              <path d="M8.5 6H14a4 4 0 0 1 4 4v5.5"></path>
+              <path d="M6 8.5V14a4 4 0 0 0 4 4h5.5"></path>
+            </svg>
+          </span>
+          <span>RelayMemory</span>
+        </a>
+        <nav class="topnav" aria-label="Dashboard sections">
+          <a href="#roi">ROI</a>
+          <a href="#dead-ends">Dead Ends</a>
+          <a href="#break-even">Break-Even</a>
+          <a href="#lifecycle">Lifecycle</a>
+          <a href="#audit">Audit</a>
+          <a href="#rbac">Access</a>
+        </nav>
+      </div>
+      <div class="topbar-status" id="topbar-status">
+        <span class="badge badge-mono">Loading…</span>
+      </div>
+    </div>
+  </header>
+
+  <main class="shell" id="app" aria-live="polite">
+    <section class="sheet">
+      <div class="sheet-body">
+        <div class="skel-bar" style="width: 34%;"></div>
+        <div class="skel-bar" style="width: 68%;"></div>
+        <div class="skel-bar" style="width: 52%; margin-bottom: 0;"></div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    (function () {
+      "use strict";
+
+      const appEl = document.getElementById("app");
+      const statusEl = document.getElementById("topbar-status");
+
+      const state = {
+        data: null,
+        rate: 3.0,
+        stageId: null,
+        auditMethod: "all",
+        auditQuery: "",
+        role: "all"
+      };
+
+      const SVG = {
+        shield: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path><path d="m9 12 2 2 4-4"></path></svg>',
+        info: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9.5"></circle><path d="M12 16v-4"></path><path d="M12 8h.01"></path></svg>',
+        check: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg>',
+        clock: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg>',
+        ban: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="m5.7 5.7 12.6 12.6"></path></svg>',
+        copy: '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>',
+        chev: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"></path></svg>',
+        dot: '<svg width="8" height="8" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="12" cy="12" r="6"></circle></svg>'
+      };
+
+      const esc = (v) => String(v == null ? "" : v)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+
+      const fmtInt = (n) => (n == null || Number.isNaN(Number(n))) ? null : Number(n).toLocaleString("en-US");
+      const fmtUsd = (tok, rate) => {
+        if (tok == null || Number.isNaN(Number(tok))) return null;
+        const usd = (Number(tok) / 1e6) * rate;
+        return usd < 0.01 ? `$${usd.toFixed(4)}` : `$${usd.toFixed(3)}`;
+      };
+      const fmtTime = (iso) => {
+        if (!iso) return "—";
+        const d = new Date(iso);
+        return Number.isNaN(d.getTime()) ? String(iso) : d.toISOString().replace("T", " ").slice(0, 19) + " UTC";
+      };
+      const stageGlyph = (s) => s === "completed" ? SVG.check : s === "current" ? SVG.clock : s === "invalidated" ? SVG.ban : SVG.dot;
+
+      function roiCellsMarkup() {
+        const roi = state.data.roi || {};
+        const base = state.data.baseline || {};
+        const complete = roi.status === "complete";
+        const r = state.rate;
+
+        const baseUsd = fmtUsd(base.estimated_tokens, r);
+        const savedUsd = fmtUsd(roi.estimated_tokens_saved, r);
+
+        const cells = [
+          {
+            label: "Steps Saved",
+            val: complete && roi.steps_saved != null ? `-${fmtInt(roi.steps_saved)}` : "Awaiting run",
+            sub: complete && roi.steps_saved_pct != null ? `${roi.steps_saved_pct}% vs ${fmtInt(base.steps_taken)}-step baseline` : `Baseline: ${fmtInt(base.steps_taken) || "—"} steps`,
+            await: !complete || roi.steps_saved == null
+          },
+          {
+            label: "Elapsed Seconds Saved",
+            val: complete && roi.elapsed_seconds_saved != null ? `${roi.elapsed_seconds_saved.toFixed(2)}s` : "Awaiting run",
+            sub: base.elapsed_seconds != null ? `Baseline: ${Number(base.elapsed_seconds).toFixed(3)}s` : "No baseline time",
+            await: !complete || roi.elapsed_seconds_saved == null
+          },
+          {
+            label: "Dead Ends Skipped",
+            val: complete && roi.dead_ends_skipped != null ? fmtInt(roi.dead_ends_skipped) : "Awaiting run",
+            sub: base.dead_ends_hit != null ? `Baseline hit ${fmtInt(base.dead_ends_hit)}` : "No baseline count",
+            await: !complete || roi.dead_ends_skipped == null
+          },
+          {
+            label: "Estimated Tokens Saved",
+            val: complete && roi.estimated_tokens_saved != null ? `-${fmtInt(roi.estimated_tokens_saved)}` : "Awaiting run",
+            sub: complete && roi.estimated_tokens_saved_pct != null ? `${roi.estimated_tokens_saved_pct}% of ${fmtInt(base.estimated_tokens)} tok` : `Baseline: ${fmtInt(base.estimated_tokens) || "—"} tok`,
+            await: !complete || roi.estimated_tokens_saved == null
+          },
+          {
+            label: "Estimated USD Saved",
+            val: complete && savedUsd ? savedUsd : "Awaiting run",
+            sub: baseUsd ? `Baseline est. ${baseUsd} @ $${r.toFixed(2)}/1M` : `$${r.toFixed(2)} / 1M tokens`,
+            await: !complete || !savedUsd
+          }
+        ];
+
+        return cells.map((c) => `
+          <div class="kpi-cell">
+            <div class="kpi-label">${esc(c.label)}</div>
+            <div class="kpi-val ${c.await ? "is-await" : ""}">${esc(c.val)}</div>
+            <div class="kpi-sub">${esc(c.sub)}</div>
+          </div>
+        `).join("");
+      }
+
+      function auditRowsMarkup() {
+        const all = (state.data.audit && Array.isArray(state.data.audit.recent_requests)) ? state.data.audit.recent_requests : [];
+        const q = state.auditQuery.trim().toLowerCase();
+        const method = state.auditMethod;
+        const rows = all.filter((r) => {
+          if (method !== "all" && String(r.method).toUpperCase() !== method) return false;
+          if (!q) return true;
+          return (
+            String(r.x_request_id || "").toLowerCase().includes(q) ||
+            String(r.path || "").toLowerCase().includes(q) ||
+            String(r.space || "").toLowerCase().includes(q) ||
+            String(r.status_code || "").includes(q)
+          );
+        });
+
+        if (!rows.length) {
+          return `<tr><td colspan="6" style="text-align:center;color:var(--ink-3);padding:20px;">No audit records match the current filter.</td></tr>`;
+        }
+
+        return rows.map((r) => {
+          const ok = Number(r.status_code) >= 200 && Number(r.status_code) < 300;
+          const rid = String(r.x_request_id || "");
+          return `
+            <tr>
+              <td class="mono">${esc(fmtTime(r.timestamp))}</td>
+              <td><span class="badge badge-mono">${esc(r.method)}</span></td>
+              <td class="mono">${esc(r.path)}</td>
+              <td><span class="badge badge-mono ${ok ? "badge-ok" : "badge-bad"}">${esc(r.status_code)}</span></td>
+              <td class="mono">${esc(r.space || "—")}</td>
+              <td>
+                <button type="button" class="copy-btn" data-copy="${esc(rid)}" title="Copy full X-Request-ID">
+                  <span>${esc(rid.slice(0, 18))}${rid.length > 18 ? "…" : ""}</span>${SVG.copy}
+                </button>
+              </td>
+            </tr>
+          `;
+        }).join("");
+      }
+
+      function renderInitial(data) {
+        const scrubber = (data.audit && data.audit.secret_scrubber) || {};
+        const clean = !scrubber.export_scrub_findings;
+        statusEl.innerHTML = `
+          <span class="badge badge-mono">${esc(data.team_id || "—")}</span>
+          <span class="badge badge-mono">${esc(data.commit_hash || "—")}</span>
+          <span class="badge ${clean ? "badge-ok" : "badge-warn"}">${SVG.shield}<span>${esc(scrubber.badge || "Active — 0 leaks")}</span></span>
+        `;
+
+        const src = data.sources_status || {};
+        const present = [
+          src.baseline_present ? "baseline.json" : null,
+          src.agent_a_present ? "agent_a.json" : null,
+          src.memory_on_present ? "memory_on.json" : null
+        ].filter(Boolean).join(" · ");
+
+        const roi = data.roi || {};
+        const base = data.baseline || {};
+        const steps = Array.isArray(base.steps) ? base.steps : [];
+        const maxStepTok = Math.max(1, ...steps.map((s) => Number(s.estimated_tokens) || 0));
+
+        const deadEnds = Array.isArray(data.dead_end_graveyard) ? data.dead_end_graveyard : [];
+        const be = data.break_even || {};
+        const beScenarios = Array.isArray(be.scenarios) ? be.scenarios : [];
+        const maxBeTok = Math.max(1, ...beScenarios.flatMap((s) => [Number(s.memory_off_tokens) || 0, Number(s.memory_on_tokens) || 0]));
+
+        const lc = data.skill_lifecycle || {};
+        const stages = Array.isArray(lc.stages) ? lc.stages : [];
+        if (!state.stageId && stages.length) {
+          const focus = stages.find((s) => s.state === "current") || stages.find((s) => s.state === "invalidated") || stages[0];
+          state.stageId = focus.id;
+        }
+        const activeStage = stages.find((s) => s.id === state.stageId) || stages[0];
+        const fix = lc.verified_fix || {};
+        const handoff = lc.handoff || {};
+
+        const controls = Array.isArray(scrubber.controls) ? scrubber.controls : [];
+        const rbac = data.rbac_preview || {};
+        const tiers = Array.isArray(rbac.tiers) ? rbac.tiers : [];
+        const roles = Array.isArray(rbac.roles) ? rbac.roles : [];
+
+        appEl.innerHTML = `
+          <section class="masthead" id="top">
+            <div>
+              <h1>Shared agent memory, verified by tests</h1>
+              <p>Operational view of proof-gated fixes, dead-end avoidance, lifecycle governance, and request provenance for <strong>${esc(data.project || "memcode")}</strong>.</p>
+            </div>
+            <div class="masthead-meta">
+              <span>Exported ${esc(fmtTime(data.generated_at))}</span>
+              <span>Artifacts: ${esc(present || "none")}</span>
+            </div>
+          </section>
+
+          ${roi.status === "complete"
+            ? `<div class="notice is-ok" role="status">${SVG.info}<div><strong>Live benchmark complete.</strong> Savings deltas are computed directly from <code>metrics/baseline.json</code> and <code>metrics/memory_on.json</code>.</div></div>`
+            : `<div class="notice" role="status">${SVG.info}<div><strong>Awaiting <code>metrics/memory_on.json</code>.</strong> Real baseline and Agent A records are loaded from <code>metrics/</code> with zero synthetic numbers. Save Agent B's run to <code>metrics/memory_on.json</code> and re-run <code>python scripts/export_dashboard_data.py</code> to populate savings deltas.</div></div>`
+          }
+
+          <section class="sheet" id="roi" aria-labelledby="h-roi">
+            <div class="sheet-head">
+              <div>
+                <h2 class="sheet-title" id="h-roi">Token &amp; Context-Tax ROI</h2>
+                <p class="sheet-desc">Step counts, elapsed latency, and estimated token spend from local benchmark artifacts.</p>
+              </div>
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                <span style="font-size:12px;color:var(--ink-3);">Blended $/1M</span>
+                <div class="seg" role="group" aria-label="USD per 1M tokens assumption" id="rate-seg">
+                  ${[1, 3, 5, 15].map((n) => `<button type="button" data-rate="${n}" aria-pressed="${Math.abs(state.rate - n) < 0.001}">$${n.toFixed(2)}</button>`).join("")}
+                </div>
+              </div>
+            </div>
+            <div class="kpi-grid" id="roi-kpis">${roiCellsMarkup()}</div>
+            ${steps.length ? `
+              <div class="trace-wrap">
+                <div class="trace-label">
+                  <strong>Baseline trace (${esc(base.mode || "memory_off_baseline")})</strong>
+                  ${fmtInt(base.estimated_tokens)} est. tokens · ${fmtInt(base.steps_taken)} steps · ${Number(base.elapsed_seconds || 0).toFixed(3)}s
+                </div>
+                <div class="trace-bars">
+                  ${steps.map((s) => {
+                    const pct = Math.max(6, Math.round(((Number(s.estimated_tokens) || 0) / maxStepTok) * 100));
+                    const ok = Number(s.exit_code) === 0;
+                    return `
+                      <div class="trace-item">
+                        <div class="trace-top">
+                          <span>${esc(s.strategy)}</span>
+                          <span class="badge badge-mono ${ok ? "badge-ok" : "badge-bad"}" style="padding:1px 6px;font-size:10.5px;">exit ${esc(s.exit_code)}</span>
+                        </div>
+                        <div class="bar-track"><div class="bar-fill ${ok ? "is-ok" : "is-bad"}" style="width:${pct}%"></div></div>
+                        <div class="trace-tok">${fmtInt(s.estimated_tokens)} est. tokens</div>
+                      </div>
+                    `;
+                  }).join("")}
+                </div>
+              </div>
+            ` : ""}
+            <div class="sheet-foot">
+              <span id="rate-foot">Pricing assumption: <strong>$${state.rate.toFixed(2)} / 1M tokens</strong> (exported default $${Number(roi.usd_per_1m_tokens || 3).toFixed(2)}/1M)</span>
+              <span>Estimator: deterministic ~4 chars/token model from <code>scripts/compare_runs.py</code></span>
+            </div>
+          </section>
+
+          <div class="split">
+            <section class="sheet" id="dead-ends" aria-labelledby="h-grave">
+              <div class="sheet-head">
+                <div>
+                  <h2 class="sheet-title" id="h-grave">Dead-End Graveyard</h2>
+                  <p class="sheet-desc">Failed approaches logged as negative memory so fresh sessions skip repeat mistakes.</p>
+                </div>
+                <span class="badge badge-bad badge-mono">${deadEnds.length} recorded</span>
+              </div>
+              ${deadEnds.length ? deadEnds.map((item, i) => `
+                <article class="grave-row">
+                  <div class="grave-top">
+                    <h3 class="grave-title">${esc(item.title)}</h3>
+                    <span class="badge badge-bad badge-mono">exit ${item.exit_code != null ? esc(item.exit_code) : "non-zero"}</span>
+                  </div>
+                  <p class="grave-summary">${esc(item.summary)}</p>
+                  <div class="meta-line">
+                    <span class="badge badge-mono">commit ${esc(item.commit_hash || "—")}</span>
+                    ${item.estimated_tokens ? `<span class="badge badge-mono">${fmtInt(item.estimated_tokens)} est. tok</span>` : ""}
+                    ${item.source_id ? `<span class="badge badge-mono" title="${esc(item.source_id)}">src ${esc(item.source_id.slice(0, 12))}…</span>` : ""}
+                    ${item.command ? `<span class="badge badge-mono">${esc(item.command)}</span>` : ""}
+                  </div>
+                  ${item.error_signature ? `
+                    <button type="button" class="disclosure-btn" data-toggle="sig-${i}" aria-expanded="false">
+                      ${SVG.chev}<span>Normalized error signature</span>
+                    </button>
+                    <pre class="sig-pre" id="sig-${i}" hidden>${esc(item.error_signature)}</pre>
+                  ` : ""}
+                </article>
+              `).join("") : `<div class="sheet-body" style="color:var(--ink-3);">No failed attempts recorded yet.</div>`}
+            </section>
+
+            <section class="sheet" id="break-even" aria-labelledby="h-be">
+              <div class="sheet-head">
+                <div>
+                  <h2 class="sheet-title" id="h-be">Honest Break-Even</h2>
+                  <p class="sheet-desc">Lookup overhead makes trivial 1-step edits a net loss.</p>
+                </div>
+                <span class="badge badge-mono">+${be.lookup_overhead_tokens_range ? be.lookup_overhead_tokens_range.join("–") : "600–1000"} tok</span>
+              </div>
+              ${beScenarios.map((s) => {
+                const offPct = Math.round(((Number(s.memory_off_tokens) || 0) / maxBeTok) * 100);
+                const onPct = Math.round(((Number(s.memory_on_tokens) || 0) / maxBeTok) * 100);
+                const badgeCls = s.verdict === "loss" ? "badge-bad" : s.verdict === "win" ? "badge-ok" : "badge-warn";
+                const badgeTxt = s.verdict === "loss" ? "Net loss" : s.verdict === "win" ? "Net win" : "Break-even";
+                const barCls = s.verdict === "loss" ? "is-bad" : s.verdict === "win" ? "is-ok" : "is-accent";
+                return `
+                  <div class="be-row">
+                    <div class="be-top">
+                      <div>
+                        <h3 class="be-name">${esc(s.label)}</h3>
+                        <div class="be-sub">${esc(s.complexity)}</div>
+                      </div>
+                      <span class="badge ${badgeCls}">${badgeTxt}</span>
+                    </div>
+                    <div class="be-bars">
+                      <div class="be-line">
+                        <span>Memory Off</span>
+                        <div class="bar-track"><div class="bar-fill is-muted" style="width:${offPct}%"></div></div>
+                        <span style="text-align:right;">${fmtInt(s.memory_off_tokens)} tok</span>
+                      </div>
+                      <div class="be-line">
+                        <span>Memory On</span>
+                        <div class="bar-track"><div class="bar-fill ${barCls}" style="width:${onPct}%"></div></div>
+                        <span style="text-align:right;">${fmtInt(s.memory_on_tokens)} tok</span>
+                      </div>
+                    </div>
+                    <p class="be-copy">${esc(s.summary)}</p>
+                  </div>
+                `;
+              }).join("")}
+              <div class="sheet-foot"><span>${esc(be.source_note || "")}</span></div>
+            </section>
+          </div>
+
+          <section class="sheet sheet-defer" id="lifecycle" aria-labelledby="h-lc">
+            <div class="sheet-head">
+              <div>
+                <h2 class="sheet-title" id="h-lc">Skill Lifecycle &amp; Governance</h2>
+                <p class="sheet-desc">State progression from captured fix through human approval, proof-gating, and stale-fix invalidation.</p>
+              </div>
+              ${fix.commit_hash ? `<span class="badge badge-ok badge-mono">verified @ ${esc(fix.commit_hash)}</span>` : ""}
+            </div>
+            <div class="stepper" role="tablist" aria-label="Skill lifecycle stages" id="lifecycle-tabs">
+              ${stages.map((s) => `
+                <button type="button" role="tab" class="stage-tab" data-stage="${esc(s.id)}" aria-selected="${s.id === state.stageId}">
+                  <div class="stage-head">
+                    <span class="stage-dot is-${esc(s.state)}">${stageGlyph(s.state)}</span>
+                    <span class="badge badge-mono" style="font-size:10.5px;padding:1px 6px;">${esc(s.state)}</span>
+                  </div>
+                  <div class="stage-name">${esc(s.label)}</div>
+                  <div class="stage-meta">${esc(s.meta)}</div>
+                </button>
+              `).join("")}
+            </div>
+            ${activeStage ? `
+              <div class="stage-detail" role="tabpanel" id="stage-panel">
+                <div><strong>${esc(activeStage.label)}:</strong> ${esc(activeStage.detail)}</div>
+                <span class="badge badge-mono">${esc(activeStage.state)}</span>
+              </div>
+            ` : ""}
+            ${handoff.note ? `
+              <div class="handoff-row">
+                <div class="handoff-head">
+                  <span>Latest session handoff (DONE / NEXT / BROKEN)</span>
+                  ${handoff.source_id ? `<span class="badge badge-mono">source_id ${esc(handoff.source_id)}</span>` : ""}
+                </div>
+                <pre class="handoff-pre">${esc(handoff.note)}</pre>
+              </div>
+            ` : ""}
+          </section>
+
+          <section class="sheet sheet-defer" id="audit" aria-labelledby="h-audit">
+            <div class="sheet-head">
+              <div>
+                <h2 class="sheet-title" id="h-audit">Audit &amp; Provenance</h2>
+                <p class="sheet-desc">Every Geniffy HTTP response logged via <code>httpx</code> hooks with <code>X-Request-ID</code> traceability.</p>
+              </div>
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                <span class="badge ${clean ? "badge-ok" : "badge-warn"}">${SVG.shield}<span>${esc(scrubber.badge || "Active — 0 leaks")}</span></span>
+                <span class="badge badge-mono">${fmtInt((data.audit && data.audit.total_requests) || 0)} requests</span>
+              </div>
+            </div>
+            <div class="guardrail-strip">
+              ${controls.map((c) => `<span class="badge">${esc(c)}</span>`).join("")}
+            </div>
+            <div class="audit-toolbar">
+              <div class="seg" role="group" aria-label="Filter by HTTP method" id="audit-method-seg">
+                ${["all", "GET", "POST"].map((m) => `<button type="button" data-method="${m}" aria-pressed="${state.auditMethod === m}">${m === "all" ? "All" : m}</button>`).join("")}
+              </div>
+              <div class="search-wrap">
+                <input type="search" class="search-input" id="audit-search" placeholder="Filter Request ID or endpoint…" aria-label="Filter audit records" />
+                <span class="kbd-hint" aria-hidden="true">/</span>
+              </div>
+            </div>
+            <div class="table-scroll">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Timestamp</th>
+                    <th>Method</th>
+                    <th>Endpoint</th>
+                    <th>Status</th>
+                    <th>Space</th>
+                    <th>X-Request-ID</th>
+                  </tr>
+                </thead>
+                <tbody id="audit-tbody">${auditRowsMarkup()}</tbody>
+              </table>
+            </div>
+          </section>
+
+          <section class="sheet sheet-defer" id="rbac" aria-labelledby="h-rbac">
+            <div class="sheet-head">
+              <div>
+                <h2 class="sheet-title" id="h-rbac">Multi-Repo RBAC &amp; Team Tiers</h2>
+                <p class="sheet-desc">${esc(rbac.note || "How scoped keys isolate repository spaces across teams.")}</p>
+              </div>
+              <span class="badge">Preview</span>
+            </div>
+            <div class="tier-grid">
+              ${tiers.map((t) => `
+                <article class="tier-col ${t.featured ? "is-featured" : ""}">
+                  <div class="tier-head">
+                    <h3 class="tier-name">${esc(t.name)}</h3>
+                    ${t.featured ? '<span class="badge badge-ok">Recommended</span>' : ""}
+                  </div>
+                  <p class="tier-aud">${esc(t.audience)}</p>
+                  <ul class="tier-feats">
+                    <li>${SVG.check}<span>${esc(t.spaces)}</span></li>
+                    <li>${SVG.check}<span>${esc(t.governance)}</span></li>
+                    <li>${SVG.check}<span>${esc(t.retention)}</span></li>
+                  </ul>
+                </article>
+              `).join("")}
+            </div>
+            <div class="rbac-head">
+              <h3>Scoped Key Isolation Model</h3>
+              <div class="seg" role="group" aria-label="Highlight scoped role" id="role-seg">
+                ${["all", "Admin", "Contributor", "Read-Only"].map((role) => `<button type="button" data-role="${role}" aria-pressed="${state.role === role}">${role === "all" ? "All roles" : role}</button>`).join("")}
+              </div>
+            </div>
+            <div class="role-grid" id="role-grid">
+              ${roles.map((r) => `
+                <div class="role-cell" data-role-card="${esc(r.role)}">
+                  <div class="role-top">
+                    <span class="role-name">${esc(r.role)}</span>
+                    <span class="role-scope">${esc(r.scope)}</span>
+                  </div>
+                  <p class="role-perms">${esc(r.permissions)}</p>
+                </div>
+              `).join("")}
+            </div>
+          </section>
+
+          <footer class="footer">
+            Static zero-dependency UI backed exclusively by sanitized <code>dashboard/data.json</code> · Zero browser API keys · Enforced by <code>memory.py</code>
+          </footer>
+        `;
+      }
+
+      // Single delegated listener set: zero re-binding, zero full-DOM churn.
+      appEl.addEventListener("click", async (e) => {
+        const rateBtn = e.target.closest("[data-rate]");
+        if (rateBtn && state.data) {
+          state.rate = Number(rateBtn.getAttribute("data-rate"));
+          appEl.querySelectorAll("#rate-seg button").forEach((b) => {
+            b.setAttribute("aria-pressed", String(b === rateBtn));
+          });
+          const kpis = document.getElementById("roi-kpis");
+          if (kpis) kpis.innerHTML = roiCellsMarkup();
+          const foot = document.getElementById("rate-foot");
+          if (foot) {
+            const defRate = Number((state.data.roi && state.data.roi.usd_per_1m_tokens) || 3).toFixed(2);
+            foot.innerHTML = `Pricing assumption: <strong>$${state.rate.toFixed(2)} / 1M tokens</strong> (exported default $${defRate}/1M)`;
+          }
+          return;
+        }
+
+        const toggleBtn = e.target.closest("[data-toggle]");
+        if (toggleBtn) {
+          const target = document.getElementById(toggleBtn.getAttribute("data-toggle"));
+          if (target) {
+            const open = target.hidden;
+            target.hidden = !open;
+            toggleBtn.setAttribute("aria-expanded", String(open));
+          }
+          return;
+        }
+
+        const stageBtn = e.target.closest("[data-stage]");
+        if (stageBtn && state.data) {
+          const id = stageBtn.getAttribute("data-stage");
+          state.stageId = id;
+          appEl.querySelectorAll("#lifecycle-tabs .stage-tab").forEach((b) => {
+            b.setAttribute("aria-selected", String(b === stageBtn));
+          });
+          const stages = (state.data.skill_lifecycle && state.data.skill_lifecycle.stages) || [];
+          const found = stages.find((s) => s.id === id);
+          const panel = document.getElementById("stage-panel");
+          if (found && panel) {
+            panel.innerHTML = `<div><strong>${esc(found.label)}:</strong> ${esc(found.detail)}</div><span class="badge badge-mono">${esc(found.state)}</span>`;
+          }
+          return;
+        }
+
+        const methodBtn = e.target.closest("[data-method]");
+        if (methodBtn && state.data) {
+          state.auditMethod = methodBtn.getAttribute("data-method");
+          appEl.querySelectorAll("#audit-method-seg button").forEach((b) => {
+            b.setAttribute("aria-pressed", String(b === methodBtn));
+          });
+          const tbody = document.getElementById("audit-tbody");
+          if (tbody) tbody.innerHTML = auditRowsMarkup();
+          return;
+        }
+
+        const roleBtn = e.target.closest("[data-role]");
+        if (roleBtn) {
+          state.role = roleBtn.getAttribute("data-role");
+          appEl.querySelectorAll("#role-seg button").forEach((b) => {
+            b.setAttribute("aria-pressed", String(b === roleBtn));
+          });
+          appEl.querySelectorAll("[data-role-card]").forEach((card) => {
+            const name = card.getAttribute("data-role-card");
+            card.classList.toggle("is-active", state.role === name);
+            card.classList.toggle("is-dim", state.role !== "all" && state.role !== name);
+          });
+          return;
+        }
+
+        const copyBtn = e.target.closest("[data-copy]");
+        if (copyBtn) {
+          const val = copyBtn.getAttribute("data-copy") || "";
+          try {
+            await navigator.clipboard.writeText(val);
+            const label = copyBtn.querySelector("span");
+            if (label) {
+              const prev = label.textContent;
+              copyBtn.classList.add("is-copied");
+              label.textContent = "Copied";
+              setTimeout(() => {
+                copyBtn.classList.remove("is-copied");
+                label.textContent = prev;
+              }, 1200);
+            }
+          } catch (_err) {
+            copyBtn.title = val;
+          }
+        }
+      });
+
+      appEl.addEventListener("input", (e) => {
+        if (e.target && e.target.id === "audit-search" && state.data) {
+          state.auditQuery = e.target.value;
+          const tbody = document.getElementById("audit-tbody");
+          if (tbody) tbody.innerHTML = auditRowsMarkup();
+        }
+      });
+
+      document.addEventListener("keydown", (e) => {
+        const search = document.getElementById("audit-search");
+        if (!search) return;
+        if (e.key === "/" && document.activeElement !== search && !/input|textarea|select/i.test((document.activeElement || {}).tagName || "")) {
+          e.preventDefault();
+          search.focus();
+        } else if (e.key === "Escape" && document.activeElement === search) {
+          search.value = "";
+          state.auditQuery = "";
+          const tbody = document.getElementById("audit-tbody");
+          if (tbody) tbody.innerHTML = auditRowsMarkup();
+          search.blur();
+        }
+      });
+
+      async function boot() {
+        try {
+          const res = await fetch("./data.json", { cache: "no-store" });
+          if (!res.ok) throw new Error(`HTTP ${res.status} loading data.json`);
+          const data = await res.json();
+          state.data = data;
+          if (data.roi && typeof data.roi.usd_per_1m_tokens === "number") {
+            state.rate = data.roi.usd_per_1m_tokens;
+          }
+          renderInitial(data);
+        } catch (err) {
+          statusEl.innerHTML = '<span class="badge badge-bad">data.json unavailable</span>';
+          appEl.innerHTML = `
+            <div class="error-box" role="alert">
+              <h2>Unable to load dashboard/data.json</h2>
+              <p>Serve this directory over HTTP so the browser can fetch the sanitized snapshot (${esc(err.message)}).</p>
+              <pre>python scripts/export_dashboard_data.py
+python -m http.server 8000 -d dashboard</pre>
+            </div>
+          `;
+        }
+      }
+
+      boot();
+    })();
+  </script>
+</body>
+</html>
