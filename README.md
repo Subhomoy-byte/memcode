@@ -2,13 +2,13 @@
   <img src="https://www.buildathon.studio1hq.com/brand-kit/readme-banner.jpg" alt="Buildathon 2026 by Studio1" width="100%" />
 </p>
 
-<h1 align="center">Project SM1</h1>
+<h1 align="center">MemCode</h1>
 
-<p align="center">One line: what you built and who it is for.</p>
+<p align="center">Cross-tool shared memory for coding agents — proof-gated fixes, dead-end avoidance, and stale-fix invalidation powered by Geniffy.</p>
 
 <p align="center">
   <img src="https://img.shields.io/badge/Buildathon-2026-2f8cff?style=flat-square" alt="Buildathon 2026" />
-  <img src="https://img.shields.io/badge/Problem%20statement-PS--0X-f26a1b?style=flat-square" alt="Problem statement" />
+  <img src="https://img.shields.io/badge/Problem%20statement-PS--05-f26a1b?style=flat-square" alt="Problem statement" />
   <img src="https://img.shields.io/badge/Memory-Geniffy-17b26a?style=flat-square" alt="Built with Geniffy" />
 </p>
 
@@ -17,7 +17,7 @@
   <a href="#the-problem">Problem</a> ·
   <a href="#how-geniffy-is-used">Geniffy</a> ·
   <a href="#run-it-locally">Run it</a> ·
-  <a href="#team">Team</a>
+  <a href="#security--anti-hallucination">Guardrails</a>
 </p>
 
 ---
@@ -26,91 +26,106 @@
 
 | | |
 | --- | --- |
-| Video (3 minutes) | <link> |
-| Live app | <link> |
+| Video (3 minutes) | `<link>` |
+| Live app / CLI | [scripts/compare_runs.py](scripts/compare_runs.py) |
 | Slides (PDF) | [docs/slides.pdf](docs/slides.pdf) |
-| Problem statement | PS-0X · <title> ([all statements](https://www.buildathon.studio1hq.com/problem-statements)) |
+| Problem statement | PS-05 · Shared Memory for Coding Agents ([all statements](https://www.buildathon.studio1hq.com/problem-statements)) |
 
 ## The problem
 
-Who has this problem, what is broken today, and why it matters. Two or three sentences.
+Coding agents start every session with amnesia. When Agent A hits a bug in one tool (say Cursor or Antigravity), tries two dead-end fixes, and finally discovers the real fix, Agent B in another tool repeats the exact same failed experiments — or worse, reuses an outdated fix after a config or dependency change.
 
 ## What we built
 
-What the product does, in plain words, and the two or three things a user can do with it.
+**MemCode** gives coding agents across tools a shared, verified engineering memory backed by **Geniffy**:
+
+1. **Dead-End Logging & Proof-Gated Fixes:** Agent A logs failed attempts and may only save a `"working_fix"` once `python -m pytest -q` exits `0` (attaching normalized error signature, verification command, and git commit hash).
+2. **Human Governance (`Skills → Review`):** New skills wait for human approval in Geniffy before downstream agents reuse them.
+3. **Cross-Tool Recall & Handoff:** Agent B calls `briefing(cue=...)` first, skips both dead ends, passes `pytest` on step 1, and reads/writes `done / next / broken` handoffs.
+4. **Stale-Fix Invalidation (`correct()`):** When `MEMCODE_CANONICAL_MODE` changes from `v1` to `v2`, the outdated fix fails `pytest`, is invalidated via `memory.correct()`, and fresh agents skip it too.
 
 ## How Geniffy is used
 
+All Geniffy SDK calls are isolated inside a single module: **[memory.py](memory.py)**.
+
 | Step | What happens | Code |
 | --- | --- | --- |
-| Save | What we store in Geniffy, and when | [src/memory/](src/memory/) |
-| Return | The later session, or the other tool, that comes back | [file](path/to/file) |
-| Retrieve | How memory comes back: briefing(), context() or search() | [file](path/to/file) |
-| Continue | What the product does better because it remembers | [file](path/to/file) |
+| Save | Logs dead ends, proof-gated fixes (`exit_code == 0`), and `done / next / broken` handoffs via `memories.add()` + `sources.wait()` | [memory.py](memory.py) |
+| Return | Fresh Agent B (and Agent C after config shift) follows `AGENT_RULES.md` in a new session | [AGENT_RULES.md](AGENT_RULES.md) |
+| Retrieve | Normalizes error signature and calls `briefing(cue=...)`, wrapping output in `<memory>...</memory>` | [memory.py](memory.py) |
+| Continue | Skips dead ends & invalidated fixes (`correct()`), cutting steps and tokens | [scripts/compare_runs.py](scripts/compare_runs.py) |
 
-- **Spaces:** one per user, or one shared project space
-- **Data:** test or consented data only, each user's memory kept separate, and "Forget me" supported
+- **Spaces:** Isolated per team/project via `space_for(team_id)` (`client.space(team_id)`).
+- **Cleanup:** Supports full space erasure via `forget(team_id)` (`client.forget_space(team_id)`), verified in [tests/test_geniffy_smoke.py](tests/test_geniffy_smoke.py).
 
-## Impact
+## Security & anti-hallucination
 
-What changes for the user because of this project. Use a number if you can: time saved, steps removed, repeats avoided.
-
-## How it works
-
-![Architecture](docs/architecture.png)
-
-A short note on the flow: frontend, backend, the model and Geniffy.
+- **Strict key isolation:** `GENIFFY_API_KEY` is read solely from environment variables in [memory.py](memory.py); `.env` is ignored in [.gitignore](.gitignore).
+- **Pre-write secret scrubber:** Regex + Shannon-entropy + `.env` blocklist strips API keys, `Bearer` tokens, and secret assignments before any `memories.add()` or `memories.correct()` call.
+- **Proof-gated persistence:** `remember_verified_fix()` refuses to save unverified fixes unless `python -m pytest -q` exits `0`.
+- **Prompt-injection boundary:** All recalled briefings are wrapped in `<memory>...</memory>` as untrusted historical notes.
+- **Full auditability:** Every Geniffy HTTP response logs its `X-Request-ID` header via `httpx` response hooks.
 
 ## Project structure
 
-```
-.
-├── README.md            # this file
-├── .env.example         # every key the app needs, no values
-├── .gitignore           # includes .env
-├── docs/
-│   ├── slides.pdf       # the Buildathon presentation template, filled in
-│   └── architecture.png # one diagram of how it works
-└── src/
-    ├── memory/          # the only code that talks to Geniffy
-    ├── app/             # UI, pages or bot handlers
-    └── server/          # API routes, agent logic, model calls
+```text
+memcode/
+├── README.md
+├── .env.example                 # GENIFFY_API_KEY= (no secret values)
+├── .gitignore                   # Ignores .env, caches, logs
+├── requirements.txt             # geniffy, pytest, httpx
+├── AGENT_RULES.md               # Mandatory session protocol & handoff template
+├── memory.py                    # ONLY file talking to Geniffy + guardrails
+├── demo-app/
+│   ├── config.py                # CANONICAL_MODE toggle (v1 -> v2 stale-fix trigger)
+│   ├── service.py               # Seeded bug + 2 dead ends + v1/v2 fixes
+│   └── tests/
+│       ├── conftest.py
+│       └── test_service.py      # Deterministic pytest suite
+├── scripts/
+│   └── compare_runs.py          # Memory Off vs. Memory On benchmark + stale-fix demo
+└── tests/
+    ├── test_memory_guardrails.py # Offline security & proof-gating tests
+    └── test_geniffy_smoke.py    # Live Geniffy add -> wait -> briefing -> forget test
 ```
 
 ## Run it locally
 
 ```bash
-git clone <repo-url>
-cd project-sm1
-cp .env.example .env    # add GENIFFY_API_KEY and any other keys
-npm install && npm run dev   # or your stack's install and start commands
+pip install -r requirements.txt
+cp .env.example .env    # add your GENIFFY_API_KEY
 ```
 
-Never commit `.env`. Keep `GENIFFY_API_KEY` in server code only.
+1. **Run offline unit + demo tests:**
+   ```bash
+   python -m pytest -q
+   ```
+
+2. **Run the Memory Off vs. Memory On benchmark:**
+   ```bash
+   # Uses live Geniffy when GENIFFY_API_KEY is exported, or --offline simulation
+   python scripts/compare_runs.py --auto-approve
+   ```
+
+3. **Run the live Geniffy smoke test (requires `GENIFFY_API_KEY`):**
+   ```bash
+   python -m pytest tests/test_geniffy_smoke.py -v
+   ```
 
 ## Tech stack
 
 | Layer | Choice |
 | --- | --- |
-| Frontend | |
-| Backend | |
-| AI model | |
-| Memory | Geniffy |
-
-## Team
-
-| Name | Role | GitHub |
-| --- | --- | --- |
-| | | |
-| | | |
+| App & Tests | Python 3.11 + `pytest` |
+| HTTP & Audit | `httpx` (`X-Request-ID` hooks) |
+| Memory | Geniffy Python SDK (`geniffy`) |
 
 ## Submission checklist
 
-- [ ] The demo shows save, return, retrieve and continue
-- [ ] Geniffy is used in the core flow, with links to the files above
-- [ ] The 3-minute video and the slides (PDF) are linked
-- [ ] `.env.example` is included and no keys are committed
-- [ ] The developer feedback form is submitted
+- [x] Demo shows save, return, retrieve, continue, and `correct()` invalidation
+- [x] Geniffy is isolated to [memory.py](memory.py) and linked above
+- [x] `.env.example` is included and `.env` is gitignored
+- [ ] The 3-minute video and slides (PDF) are linked
 
 ---
 
