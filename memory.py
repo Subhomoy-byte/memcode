@@ -12,12 +12,16 @@ This module is the ONLY file in the repository allowed to import and call the
 from __future__ import annotations
 
 import atexit
+import json
 import logging
+import logging.handlers
 import math
 import os
 import re
 import subprocess
-from collections import Counter
+import threading
+import time
+from collections import Counter, deque
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -47,6 +51,14 @@ class SecretDetectedError(MemoryGuardrailError):
     """Raised when strict secret blocking is enabled and a secret is detected."""
 
 
+class RateLimitExceededError(MemoryGuardrailError):
+    """Raised when per-space sliding-window rate limit is exceeded."""
+
+    def __init__(self, message: str, *, retry_after_seconds: float) -> None:
+        super().__init__(message)
+        self.retry_after_seconds = retry_after_seconds
+
+
 @dataclass
 class AuditRecord:
     """Audit log entry captured for every Geniffy HTTP response."""
@@ -56,19 +68,185 @@ class AuditRecord:
     status_code: int
     x_request_id: Optional[str]
     space: Optional[str] = None
+    latency_ms: Optional[float] = None
 
 
 _AUDIT_LOG: List[AuditRecord] = []
 _CLIENT_FACTORY: Optional[Callable[..., Geniffy]] = None
 _HTTP_CLIENT: Optional[httpx.Client] = None
 
+# Free-tier observability, bounded SLA metrics & per-space rate limiting state
+_DEFAULT_RATE_LIMIT_PER_MIN = 60
+_RATE_WINDOW_SECONDS = 60.0
+_RATE_BUCKETS: Dict[str, deque[float]] = {}
+_OBS_LOCK = threading.Lock()
+_LATENCIES_MS: deque[float] = deque(maxlen=200)
+_METRICS: Dict[str, int] = {"total_calls": 0, "error_calls": 0, "rate_limited_calls": 0}
+_AUDIT_FILE_HANDLER: Optional[logging.handlers.RotatingFileHandler] = None
+_AUDIT_FILE_PATH: Optional[str] = None
+_SENTRY_INITIALIZED = False
+_DOTENV_CACHE_KEY: Optional[Tuple[Any, ...]] = None
+_DOTENV_CACHE_VALS: List[str] = []
+
+
+def _configured_rate_limit() -> int:
+    raw = os.environ.get("RELAYMEMORY_RATE_LIMIT_PER_MIN", str(_DEFAULT_RATE_LIMIT_PER_MIN)).strip()
+    try:
+        return max(0, int(raw))
+    except ValueError:
+        return _DEFAULT_RATE_LIMIT_PER_MIN
+
+
+def _enforce_rate_limit(team_id: str) -> None:
+    """Enforce in-process sliding-window rate limit per normalized space (0 disables)."""
+    clean_id = (team_id or "").strip()
+    if not clean_id:
+        raise MemoryGuardrailError("team_id must be a non-empty string.")
+    limit = _configured_rate_limit()
+    if limit <= 0:
+        return
+    now = time.monotonic()
+    with _OBS_LOCK:
+        bucket = _RATE_BUCKETS.setdefault(clean_id, deque())
+        cutoff = now - _RATE_WINDOW_SECONDS
+        while bucket and bucket[0] <= cutoff:
+            bucket.popleft()
+        if len(bucket) >= limit:
+            retry_after = max(0.01, round(_RATE_WINDOW_SECONDS - (now - bucket[0]), 2))
+            _METRICS["rate_limited_calls"] += 1
+            raise RateLimitExceededError(
+                f"Rate limit exceeded for space '{clean_id}' ({limit} req/min). Retry in {retry_after}s.",
+                retry_after_seconds=retry_after,
+            )
+        bucket.append(now)
+
+
+def _audit_log_path() -> Optional[Path]:
+    raw = os.environ.get("RELAYMEMORY_AUDIT_LOG_PATH")
+    if raw is not None:
+        cleaned = raw.strip()
+        return Path(cleaned) if cleaned else None
+    return Path(__file__).resolve().parent / "logs" / "relaymemory_audit.jsonl"
+
+
+def _write_audit_jsonl(entry: AuditRecord) -> None:
+    """Persist metadata-only audit entry to a bounded rotating JSONL file (1 MB x 3)."""
+    global _AUDIT_FILE_HANDLER, _AUDIT_FILE_PATH
+    path = _audit_log_path()
+    if path is None:
+        return
+    try:
+        path_str = str(path)
+        record = {
+            "timestamp": entry.timestamp,
+            "method": entry.method,
+            "path": entry.path,
+            "status_code": entry.status_code,
+            "x_request_id": entry.x_request_id,
+            "space": entry.space,
+            "latency_ms": entry.latency_ms,
+        }
+        msg = json.dumps(record, separators=(",", ":"))
+        with _OBS_LOCK:
+            if _AUDIT_FILE_HANDLER is None or _AUDIT_FILE_PATH != path_str:
+                if _AUDIT_FILE_HANDLER is not None:
+                    _AUDIT_FILE_HANDLER.close()
+                path.parent.mkdir(parents=True, exist_ok=True)
+                _AUDIT_FILE_HANDLER = logging.handlers.RotatingFileHandler(
+                    path,
+                    maxBytes=1_048_576,
+                    backupCount=3,
+                    encoding="utf-8",
+                )
+                _AUDIT_FILE_PATH = path_str
+            _AUDIT_FILE_HANDLER.emit(logging.LogRecord("memcode.audit", logging.INFO, "", 0, msg, (), None))
+    except OSError:
+        pass
+
+
+def _maybe_init_sentry() -> bool:
+    """Lazily initialize Sentry ONLY if SENTRY_DSN is set and sentry-sdk is installed."""
+    global _SENTRY_INITIALIZED
+    dsn = os.environ.get("SENTRY_DSN", "").strip()
+    if not dsn:
+        return False
+    if _SENTRY_INITIALIZED:
+        return True
+    try:
+        import sentry_sdk  # type: ignore[import-not-found]
+    except ImportError:
+        return False
+    sentry_sdk.init(dsn=dsn, send_default_pii=False, traces_sample_rate=0.0)
+    _SENTRY_INITIALIZED = True
+    return True
+
+
+def _report_error(exc: Exception, *, operation: str, team_id: str) -> None:
+    """Track error counter and forward scrubbed summary to opt-in Sentry if enabled."""
+    with _OBS_LOCK:
+        _METRICS["error_calls"] += 1
+    if not _maybe_init_sentry():
+        return
+    try:
+        import sentry_sdk  # type: ignore[import-not-found]
+        safe_msg, _ = scrub_secrets(str(exc))
+        with sentry_sdk.push_scope() as scope:
+            scope.set_tag("operation", operation)
+            scope.set_tag("space", team_id)
+            req_id = getattr(exc, "request_id", None)
+            if req_id:
+                scope.set_tag("x_request_id", str(req_id))
+            sentry_sdk.capture_message(f"{type(exc).__name__}: {safe_msg}", level="error")
+    except Exception:
+        pass
+
+
+def get_health_summary() -> Dict[str, Any]:
+    """Return bounded in-process SLA, latency, and guardrail health metrics."""
+    with _OBS_LOCK:
+        samples = sorted(_LATENCIES_MS)
+        total = _METRICS["total_calls"]
+        errors = _METRICS["error_calls"]
+        rate_limited = _METRICS["rate_limited_calls"]
+    avg_ms = round(sum(samples) / len(samples), 2) if samples else None
+    p95_idx = min(len(samples) - 1, int(math.ceil(0.95 * len(samples))) - 1) if samples else 0
+    p95_ms = round(samples[p95_idx], 2) if samples else None
+    path = _audit_log_path()
+    return {
+        "total_calls": total,
+        "error_calls": errors,
+        "error_rate_pct": round((errors / total) * 100.0, 2) if total else 0.0,
+        "rate_limited_calls": rate_limited,
+        "avg_latency_ms": avg_ms,
+        "p95_latency_ms": p95_ms,
+        "latency_samples": len(samples),
+        "rate_limit_per_min": _configured_rate_limit(),
+        "sentry_enabled": _SENTRY_INITIALIZED,
+        "audit_log_path": str(path) if path is not None else None,
+    }
+
+
+def reset_observability_state() -> None:
+    """Clear rate-limit buckets and SLA counters (used in deterministic tests)."""
+    with _OBS_LOCK:
+        _RATE_BUCKETS.clear()
+        _LATENCIES_MS.clear()
+        _METRICS["total_calls"] = 0
+        _METRICS["error_calls"] = 0
+        _METRICS["rate_limited_calls"] = 0
+
 
 def _close_shared_http_client() -> None:
-    """Close the shared httpx.Client connection pool on interpreter exit."""
-    global _HTTP_CLIENT
+    """Close the shared httpx.Client connection pool and rotating log handler on exit."""
+    global _HTTP_CLIENT, _AUDIT_FILE_HANDLER, _AUDIT_FILE_PATH
     if _HTTP_CLIENT is not None and not _HTTP_CLIENT.is_closed:
         _HTTP_CLIENT.close()
     _HTTP_CLIENT = None
+    with _OBS_LOCK:
+        if _AUDIT_FILE_HANDLER is not None:
+            _AUDIT_FILE_HANDLER.close()
+            _AUDIT_FILE_HANDLER = None
+            _AUDIT_FILE_PATH = None
 
 
 atexit.register(_close_shared_http_client)
@@ -98,10 +276,14 @@ def set_test_http_client(http_client: Optional[httpx.Client], *, dummy_api_key: 
 
 
 def _record_response_audit(response: httpx.Response) -> None:
-    """httpx response hook capturing X-Request-ID on every Geniffy call."""
+    """httpx response hook capturing X-Request-ID, latency, and SLA metrics on every call."""
     req = response.request
     req_id = response.headers.get("x-request-id") or response.headers.get("X-Request-ID")
     space = req.headers.get("x-geniffy-space") or req.headers.get("X-Geniffy-Space")
+    try:
+        latency_ms: Optional[float] = round(response.elapsed.total_seconds() * 1000.0, 2)
+    except RuntimeError:
+        latency_ms = None
     entry = AuditRecord(
         timestamp=datetime.now(timezone.utc).isoformat(),
         method=req.method,
@@ -109,15 +291,24 @@ def _record_response_audit(response: httpx.Response) -> None:
         status_code=response.status_code,
         x_request_id=req_id,
         space=space,
+        latency_ms=latency_ms,
     )
     _AUDIT_LOG.append(entry)
+    with _OBS_LOCK:
+        _METRICS["total_calls"] += 1
+        if response.status_code >= 400:
+            _METRICS["error_calls"] += 1
+        if latency_ms is not None:
+            _LATENCIES_MS.append(latency_ms)
+    _write_audit_jsonl(entry)
     logger.info(
-        "Geniffy %s %s -> %s [space=%s, X-Request-ID=%s]",
+        "Geniffy %s %s -> %s [space=%s, X-Request-ID=%s, latency_ms=%s]",
         entry.method,
         entry.path,
         entry.status_code,
         entry.space or "default",
         entry.x_request_id or "none",
+        entry.latency_ms if entry.latency_ms is not None else "n/a",
     )
 
 
@@ -222,7 +413,8 @@ _SAFE_ENV_KEYS = frozenset({"GENIFFY_TEAM_SPACE", "GENIFFY_REGION", "GENIFFY_BAS
 
 
 def _load_dotenv_secret_values(dotenv_path: Optional[Path] = None) -> List[str]:
-    """Read raw secret values from local .env / .env.local files and active env so they can never leak."""
+    """Read raw secret values from local .env / .env.local files and active env (mtime-cached)."""
+    global _DOTENV_CACHE_KEY, _DOTENV_CACHE_VALS
     if dotenv_path is not None:
         paths = [dotenv_path]
     else:
@@ -235,6 +427,17 @@ def _load_dotenv_secret_values(dotenv_path: Optional[Path] = None) -> List[str]:
             for candidate in sorted(root.glob(".env.*")):
                 if candidate.name != ".env.example" and candidate.is_file() and candidate not in paths:
                     paths.append(candidate)
+
+    active_key = os.environ.get("GENIFFY_API_KEY", "").strip()
+    mtimes: List[Tuple[str, int]] = []
+    for p in paths:
+        try:
+            mtimes.append((str(p.resolve()), p.stat().st_mtime_ns))
+        except OSError:
+            continue
+    cache_key: Tuple[Any, ...] = (tuple(mtimes), active_key)
+    if _DOTENV_CACHE_KEY == cache_key:
+        return list(_DOTENV_CACHE_VALS)
 
     values: List[str] = []
     for path in paths:
@@ -255,10 +458,28 @@ def _load_dotenv_secret_values(dotenv_path: Optional[Path] = None) -> List[str]:
         except OSError:
             continue
 
-    active_key = os.environ.get("GENIFFY_API_KEY", "").strip()
     if len(active_key) >= 6 and active_key not in values:
         values.append(active_key)
-    return values
+    _DOTENV_CACHE_KEY = cache_key
+    _DOTENV_CACHE_VALS = values
+    return list(values)
+
+
+_EXPORT_KEY_ASSIGN_RE = re.compile(r"(?i)\bGENIFFY_API_KEY\s*[:=]\s*['\"]?[^\s\"',}]+")
+
+
+def find_export_secret_pattern(text: str) -> Optional[str]:
+    """Return the first secret pattern label matched in serialized JSON/log output, or None."""
+    if not text:
+        return None
+    for label, pattern in _SECRET_PATTERNS:
+        if label in ("env_assignment", "inline_kv_secret"):
+            continue
+        if pattern.search(text):
+            return label
+    if _EXPORT_KEY_ASSIGN_RE.search(text):
+        return "env_key_assignment"
+    return None
 
 
 def contains_dotenv_secret(text: str, *, dotenv_path: Optional[Path] = None) -> bool:
@@ -425,6 +646,7 @@ def recall(
     budget_chars: int = 6000,
 ) -> str:
     """Fetch a cue-matched briefing from Geniffy and wrap it safely in <memory> tags."""
+    _enforce_rate_limit(team_id)
     mem = space_for(team_id)
     normalized_cue = normalize_error_signature(cue)
     scrubbed_cue, _ = scrub_secrets(normalized_cue)
@@ -435,6 +657,7 @@ def recall(
             budget_chars=budget_chars,
         )
     except GeniffyError as exc:
+        _report_error(exc, operation="recall", team_id=team_id)
         logger.error("Geniffy briefing failed [X-Request-ID=%s]: %s", exc.request_id, exc)
         raise
     return wrap_memory_context(raw_briefing)
@@ -448,6 +671,7 @@ def recall_full(
     budget_chars: int = 6000,
 ) -> Dict[str, Any]:
     """Fetch full briefing payload (memories, lessons, episodes) with <memory> wrapped text."""
+    _enforce_rate_limit(team_id)
     mem = space_for(team_id)
     normalized_cue = normalize_error_signature(cue)
     scrubbed_cue, _ = scrub_secrets(normalized_cue)
@@ -458,6 +682,7 @@ def recall_full(
             budget_chars=budget_chars,
         )
     except GeniffyError as exc:
+        _report_error(exc, operation="recall_full", team_id=team_id)
         logger.error("Geniffy briefing_full failed [X-Request-ID=%s]: %s", exc.request_id, exc)
         raise
     wrapped = wrap_memory_context(str(payload.get("briefing") or ""))
@@ -466,8 +691,13 @@ def recall_full(
 
 def list_memories(team_id: str, *, limit: int = 50, labels: Optional[Dict[str, str]] = None) -> List[Dict[str, Any]]:
     """List current memories in a team space without exposing Geniffy types outside memory.py."""
+    _enforce_rate_limit(team_id)
     mem = space_for(team_id)
-    page = mem.memories.list(limit=limit, labels=labels)
+    try:
+        page = mem.memories.list(limit=limit, labels=labels)
+    except GeniffyError as exc:
+        _report_error(exc, operation="list_memories", team_id=team_id)
+        raise
     return [
         {
             "id": m.id,
@@ -517,6 +747,7 @@ def remember(
     title = str(meta.get("title") or f"{kind}:{labels.get('task', 'memcode')}")[:120]
     external_id = meta.get("external_id")
 
+    _enforce_rate_limit(team_id)
     mem = space_for(team_id)
     try:
         source = mem.memories.add(
@@ -528,6 +759,7 @@ def remember(
         if wait:
             source = mem.sources.wait(source.id)
     except GeniffyError as exc:
+        _report_error(exc, operation="remember", team_id=team_id)
         logger.error("Geniffy memories.add failed [X-Request-ID=%s]: %s", exc.request_id, exc)
         raise
 
@@ -588,10 +820,12 @@ def remember_verified_fix(
 def correct(team_id: str, memory_id: int, text: str, *, strict_secrets: bool = False) -> Dict[str, Any]:
     """Invalidate/correct a stale or wrong memory by ID after scrubbing secrets."""
     scrubbed_text, findings = scrub_secrets(text, strict=strict_secrets)
+    _enforce_rate_limit(team_id)
     mem = space_for(team_id)
     try:
         res = mem.memories.correct(memory_id=int(memory_id), text=scrubbed_text)
     except GeniffyError as exc:
+        _report_error(exc, operation="correct", team_id=team_id)
         logger.error("Geniffy memories.correct failed [X-Request-ID=%s]: %s", exc.request_id, exc)
         raise
     return {"result": res, "memory_id": int(memory_id), "redacted_secrets": findings}
@@ -602,9 +836,11 @@ def forget(team_id: str) -> Dict[str, Any]:
     clean_id = (team_id or "").strip()
     if not clean_id:
         raise MemoryGuardrailError("team_id must be a non-empty string.")
+    _enforce_rate_limit(clean_id)
     client = _build_client()
     try:
         return client.forget_space(clean_id)
     except GeniffyError as exc:
+        _report_error(exc, operation="forget", team_id=clean_id)
         logger.error("Geniffy forget_space failed [X-Request-ID=%s]: %s", exc.request_id, exc)
         raise

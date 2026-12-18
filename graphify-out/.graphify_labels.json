@@ -1,1 +1,6 @@
-{"0": "Memory Core & Geniffy Boundary", "1": "Agent Rules & Dashboard Sections", "2": "PR Guardrail CLI", "3": "Dashboard Data Exporter", "4": "Secret Scrubbing & Test Doubles", "5": "Demo App Canonicalization", "6": "Benchmark & Step 3 Runners", "7": "Dashboard Runtime & Metrics"}
+{
+  "1": "Agent Rules & Dashboard Sections",
+  "3": "Dashboard Data Exporter",
+  "5": "Demo App Canonicalization",
+  "6": "Benchmark & Step 3 Runners"
+}

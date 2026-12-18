@@ -1,0 +1,39 @@
+name: Free-Tier Ops Backup & Health Check
+
+on:
+  schedule:
+    # Daily at 02:00 UTC (GitHub Actions free tier)
+    - cron: "0 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ops-maintenance:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Run offline unit & ops test suite
+        run: python -m pytest -q
+
+      - name: Create sanitized backup, prune expired data, and check health
+        run: python scripts/ops_maintenance.py --snapshot --prune --retain-days 30 --health
+
+      - name: Upload sanitized backup snapshot (30-day free retention)
+        uses: actions/upload-artifact@v4
+        with:
+          name: relaymemory-backup-${{ github.run_id }}
+          path: backups/
+          retention-days: 30
+          if-no-files-found: error

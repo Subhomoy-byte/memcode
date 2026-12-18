@@ -35,18 +35,6 @@ DEFAULT_USD_PER_1M_TOKENS = 3.00
 PROMPT_BASE_TOKENS = 650
 REASONING_TOKENS_PER_STEP = 480
 
-# Independent leak-detection patterns run over the final serialized JSON before writing.
-_EXPORT_SECRET_PATTERNS: Tuple[Tuple[str, re.Pattern[str]], ...] = (
-    ("bearer_token", re.compile(r"(?i)\bBearer\s+[A-Za-z0-9._~+/=-]{12,}")),
-    ("geniffy_key", re.compile(r"\bgnf_(?:live|test)_[A-Za-z0-9_-]{8,}\b")),
-    ("openai_or_anthropic_key", re.compile(r"\bsk-(?:ant-|proj-)?[A-Za-z0-9_-]{16,}\b")),
-    ("github_token", re.compile(r"\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}\b|\bgithub_pat_[A-Za-z0-9_]{20,}\b")),
-    ("aws_access_key", re.compile(r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b")),
-    ("google_api_key", re.compile(r"\bAIza[0-9A-Za-z_-]{30,}\b")),
-    ("slack_token", re.compile(r"\bxox[baprs]-[A-Za-z0-9-]{10,}\b")),
-    ("dotenv_key_assignment", re.compile(r"(?i)\bGENIFFY_API_KEY\s*[:=]\s*['\"]?[^\s\"',}]+")),
-)
-
 
 def _load_json_if_exists(path: Path) -> Optional[Dict[str, Any]]:
     if not path.is_file():
@@ -531,11 +519,11 @@ def _build_rbac_preview() -> Dict[str, Any]:
 
 def _verify_no_leaks(serialized_json: str) -> None:
     """Block export if any secret pattern or local .env value appears in serialized output."""
-    for label, pattern in _EXPORT_SECRET_PATTERNS:
-        if pattern.search(serialized_json):
-            raise memory.SecretDetectedError(
-                f"Refusing to write dashboard/data.json: detected pattern '{label}'."
-            )
+    hit = memory.find_export_secret_pattern(serialized_json)
+    if hit:
+        raise memory.SecretDetectedError(
+            f"Refusing to write dashboard/data.json: detected pattern '{hit}'."
+        )
     if memory.contains_dotenv_secret(serialized_json):
         raise memory.SecretDetectedError(
             "Refusing to write dashboard/data.json: detected a local .env secret value."
