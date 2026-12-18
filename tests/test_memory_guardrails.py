@@ -41,6 +41,23 @@ def test_secret_scrubber_strict_raises(tmp_path: Path) -> None:
         memory.scrub_secrets("Bearer supersecret_bearer_token_12345", strict=True)
 
 
+def test_secret_scrubber_blocks_env_local_and_active_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / ".env.local").write_text(
+        "GENIFFY_API_KEY=custom_local_secret_xyz789\nGENIFFY_TEAM_SPACE=team_relaymemory\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("GENIFFY_API_KEY", "active_shell_secret_abc123")
+
+    cleaned, findings = memory.scrub_secrets(
+        "Space team_relaymemory leaked custom_local_secret_xyz789 and active_shell_secret_abc123"
+    )
+    assert "team_relaymemory" in cleaned
+    assert "custom_local_secret_xyz789" not in cleaned
+    assert "active_shell_secret_abc123" not in cleaned
+    assert "dotenv_value" in findings
+
+
 def test_error_signature_normalization_strips_paths_lines_and_timestamps() -> None:
     raw = (
         "2026-12-18T15:30:01Z File C:\\Users\\SUBHOMOY\\memcode\\demo-app\\service.py:42 "

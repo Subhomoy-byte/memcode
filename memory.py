@@ -191,23 +191,46 @@ def _looks_like_high_entropy_secret(token: str) -> bool:
     return shannon_entropy(token) >= 3.8
 
 
+_SAFE_ENV_KEYS = frozenset({"GENIFFY_TEAM_SPACE", "GENIFFY_REGION", "GENIFFY_BASE_URL"})
+
+
 def _load_dotenv_secret_values(dotenv_path: Optional[Path] = None) -> List[str]:
-    """Read raw secret values from a local .env file so they can never be written to memory."""
-    path = dotenv_path or (Path.cwd() / ".env")
-    if not path.is_file():
-        return []
+    """Read raw secret values from local .env / .env.local files and active env so they can never leak."""
+    if dotenv_path is not None:
+        paths = [dotenv_path]
+    else:
+        roots = {Path.cwd(), Path(__file__).resolve().parent}
+        paths = []
+        for root in roots:
+            for candidate in (root / ".env", root / ".env.local"):
+                if candidate.is_file():
+                    paths.append(candidate)
+            for candidate in sorted(root.glob(".env.*")):
+                if candidate.name != ".env.example" and candidate.is_file() and candidate not in paths:
+                    paths.append(candidate)
+
     values: List[str] = []
-    try:
-        for line in path.read_text(encoding="utf-8", errors="ignore").splitlines():
-            stripped = line.strip()
-            if not stripped or stripped.startswith("#") or "=" not in stripped:
-                continue
-            _, raw_val = stripped.split("=", 1)
-            val = raw_val.strip().strip("\"'")
-            if len(val) >= 6:
-                values.append(val)
-    except OSError:
-        return []
+    for path in paths:
+        if not path.is_file():
+            continue
+        try:
+            for line in path.read_text(encoding="utf-8-sig", errors="ignore").splitlines():
+                stripped = line.strip()
+                if not stripped or stripped.startswith("#") or "=" not in stripped:
+                    continue
+                raw_key, raw_val = stripped.split("=", 1)
+                key_name = raw_key.strip().removeprefix("export ").strip()
+                if key_name in _SAFE_ENV_KEYS:
+                    continue
+                val = raw_val.strip().strip("\"'")
+                if len(val) >= 6:
+                    values.append(val)
+        except OSError:
+            continue
+
+    active_key = os.environ.get("GENIFFY_API_KEY", "").strip()
+    if len(active_key) >= 6 and active_key not in values:
+        values.append(active_key)
     return values
 
 
