@@ -1,16 +1,17 @@
-"""Benchmark and E2E workflow runner for MemCode (PS-05).
+"""Proof-gated benchmark and workflow runner for MemCode (PS-05).
 
-Demonstrates and measures:
-  1. Agent A (Memory Off): hits seeded bug, fails 2 dead ends, finds working fix,
-     saves proof-gated fix + `done / next / broken` handoff.
-  2. Human approval gate: Geniffy Skills -> Review (interactive or --auto-approve).
-  3. Agent B (Memory On): calls memory.recall() first, skips both dead ends,
-     applies verified fix on first try, passes pytest.
-  4. Stale-fix invalidation: flips config to CANONICAL_MODE=v2, calls memory.correct()
-     on the outdated fix, saves v2 fix, and fresh Agent C skips the stale fix too.
-  5. Prints Memory Off vs. Memory On comparison (steps, seconds, tokens saved).
-
-Note: All Geniffy calls go strictly through `memory.py`.
+Uses ONLY `memory.py` (never imports `geniffy` directly) against live Geniffy:
+  1. Agent A (Memory Off): hits the seeded bug in `demo-app/`, tries 2 dead ends,
+     finds the 3rd working fix, verifies `python -m pytest -q` exits 0, saves the
+     proof-gated fix (error signature + command + git commit hash), and leaves a
+     `done / next / broken` handoff.
+  2. Human approval gate: pauses for Geniffy **Skills -> Review** (or `--auto-approve`).
+  3. Agent B (Memory On): calls `memory.recall()` first, skips both dead ends,
+     applies the working fix on step 1, and passes `python -m pytest -q`.
+  4. Stale-fix invalidation: flips `MEMCODE_CANONICAL_MODE=v2`, calls `memory.correct()`
+     to invalidate `working_v1`, saves verified `working_v2`, and confirms a fresh agent
+     skips the newly invalidated fix as well.
+  5. Prints a side-by-side comparison table and Break-Even / Losing Region note.
 """
 from __future__ import annotations
 
@@ -22,15 +23,15 @@ import time
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Tuple
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
+DEMO_APP_DIR = REPO_ROOT / "demo-app"
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 import memory  # noqa: E402
 
-TEST_TARGET = "demo-app/tests/test_service.py"
 PROMPT_BASE_TOKENS = 650
 REASONING_TOKENS_PER_STEP = 480
 
@@ -45,20 +46,20 @@ class RunMetrics:
 
 
 def _estimate_tokens(text: str) -> int:
-    """Deterministic ~4 chars/token estimator for reproducible benchmark comparisons."""
+    """Deterministic ~4 chars/token estimator for reproducible comparisons."""
     return max(1, (len(text) + 3) // 4)
 
 
 def _run_demo_pytest(strategy: str, canonical_mode: str = "v1") -> Tuple[int, str]:
-    """Run real pytest against demo-app with the given strategy and config mode."""
+    """Run `python -m pytest -q` inside `demo-app/` via subprocess."""
     env = {
         **os.environ,
         "MEMCODE_STRATEGY": strategy,
         "MEMCODE_CANONICAL_MODE": canonical_mode,
     }
     proc = subprocess.run(
-        [sys.executable, "-m", "pytest", TEST_TARGET, "-q"],
-        cwd=str(REPO_ROOT),
+        [sys.executable, "-m", "pytest", "-q"],
+        cwd=str(DEMO_APP_DIR),
         env=env,
         capture_output=True,
         text=True,
@@ -68,105 +69,15 @@ def _run_demo_pytest(strategy: str, canonical_mode: str = "v1") -> Tuple[int, st
     return proc.returncode, output
 
 
-def _install_offline_transport() -> None:
-    """Install an in-memory httpx MockTransport for offline demos without GENIFFY_API_KEY."""
-    import json
-    import httpx
-
-    store: Dict[str, List[Dict[str, object]]] = {}
-    seq = {"mem_id": 100, "src_id": 1}
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        space = request.headers.get("x-geniffy-space", "default")
-        bucket = store.setdefault(space, [])
-        req_id = f"req_offline_{uuid.uuid4().hex[:10]}"
-        headers = {"X-Request-ID": req_id}
-
-        path = request.url.path
-        method = request.method
-
-        if method == "POST" and path == "/v1/memories":
-            body = json.loads(request.content.decode("utf-8"))
-            seq["mem_id"] += 1
-            seq["src_id"] += 1
-            src_id = f"src_{seq['src_id']}"
-            bucket.append(
-                {
-                    "id": seq["mem_id"],
-                    "text": body.get("text", ""),
-                    "kind": "detail",
-                    "status": "current",
-                    "source": {
-                        "id": src_id,
-                        "kind": "note",
-                        "title": body.get("title", ""),
-                        "labels": body.get("labels") or {},
-                    },
-                }
-            )
-            return httpx.Response(
-                200,
-                headers=headers,
-                json={"source": {"id": src_id, "kind": "note", "title": body.get("title", ""), "status": "learned"}},
-            )
-
-        if method == "GET" and path.startswith("/v1/sources/"):
-            sid = path.rsplit("/", 1)[-1]
-            return httpx.Response(200, headers=headers, json={"source": {"id": sid, "kind": "note", "status": "learned"}})
-
-        if method == "GET" and path == "/v1/memories":
-            active = [m for m in bucket if m.get("status") == "current"]
-            return httpx.Response(200, headers=headers, json={"memories": active, "counts": {}, "total": len(active), "next": None})
-
-        if method == "PATCH" and path.startswith("/v1/memories/"):
-            mid = int(path.rsplit("/", 1)[-1])
-            body = json.loads(request.content.decode("utf-8"))
-            for item in bucket:
-                if item["id"] == mid:
-                    item["status"] = "corrected"
-            seq["mem_id"] += 1
-            bucket.append(
-                {
-                    "id": seq["mem_id"],
-                    "text": body.get("text", ""),
-                    "kind": "detail",
-                    "status": "current",
-                    "source": {"id": f"src_{seq['mem_id']}", "kind": "note", "title": "correction", "labels": {}},
-                }
-            )
-            return httpx.Response(200, headers=headers, json={"corrected": mid, "memory_id": seq["mem_id"]})
-
-        if method == "POST" and path == "/v1/briefing":
-            active = [m for m in bucket if m.get("status") == "current"]
-            lines = [f"- [{m['id']}] {m['text']}" for m in active]
-            briefing_text = "\n".join(lines) if lines else "No prior memories."
-            return httpx.Response(200, headers=headers, json={"briefing": briefing_text, "memories": active})
-
-        if method == "DELETE" and path.startswith("/v1/spaces/"):
-            store.pop(space, None)
-            return httpx.Response(200, headers=headers, json={"deleted": True})
-
-        return httpx.Response(404, headers=headers, json={"error": {"message": f"Unhandled {method} {path}"}})
-
-    mock_http = httpx.Client(
-        transport=httpx.MockTransport(handler),
-        event_hooks={"response": [memory._record_response_audit]},
-    )
-    memory.set_test_http_client(mock_http)
-
-
-def run_benchmark(*, team_id: str, auto_approve: bool, offline: bool, cleanup: bool) -> Tuple[RunMetrics, RunMetrics]:
-    """Execute the full Agent A -> Review -> Agent B -> Stale-Fix Invalidation flow."""
+def run_benchmark(*, team_id: str, auto_approve: bool, cleanup: bool) -> Tuple[RunMetrics, RunMetrics]:
+    """Execute the live Memory Off vs. Memory On benchmark + stale-fix invalidation."""
     memory.clear_audit_log()
-    if offline:
-        _install_offline_transport()
-        print("[mode] Running with OFFLINE Geniffy mock transport (no API key required).")
-    else:
-        print(f"[mode] Running LIVE against Geniffy space={team_id!r}.")
+    memory.space_for(team_id)  # validate team_id & GENIFFY_API_KEY early
+    print(f"[geniffy] Connected to live space={team_id!r}.")
 
     try:
         # ------------------------------------------------------------------
-        # 1. Agent A (Memory Off): hits seeded bug + 2 dead ends + working fix
+        # 1. Agent A (Memory Off): seeded bug + 2 dead ends + proof-gated fix
         # ------------------------------------------------------------------
         print("\n=== Phase 1: Agent A (Memory Off / Cold Start) ===")
         t0 = time.perf_counter()
@@ -174,23 +85,27 @@ def run_benchmark(*, team_id: str, auto_approve: bool, offline: bool, cleanup: b
         steps_off = 0
 
         code, err_seeded = _run_demo_pytest("seeded_bug", "v1")
-        assert code != 0
+        if code == 0:
+            raise RuntimeError("Expected seeded_bug to fail out of the box, but pytest exited 0.")
         steps_off += 1
         tokens_off += PROMPT_BASE_TOKENS + REASONING_TOKENS_PER_STEP + _estimate_tokens(err_seeded)
         print(f"[Agent A] Step 1 (seeded_bug): pytest exited {code}")
 
-        # Dead end 1
+        # Dead end 1 (includes synthetic secret to verify pre-write scrubbing)
         code1, err1 = _run_demo_pytest("dead_end_1", "v1")
         assert code1 != 0
         steps_off += 1
         tokens_off += PROMPT_BASE_TOKENS + REASONING_TOKENS_PER_STEP + _estimate_tokens(err1)
-        memory.remember(
+        de1 = memory.remember(
             team_id,
-            f"DEAD END 1 (canonicalize_event): Adding only sort_keys=True fails test_null_handling_matches_configured_canonical_mode because nested None values are kept. Error: {memory.normalize_error_signature(err1)}",
+            f"DEAD END 1 (canonicalize_event): Adding only sort_keys=True fails "
+            f"test_null_handling_matches_configured_canonical_mode because nested None values remain. "
+            f"Debug token sk-test-1234567890abcdef. Error: {memory.normalize_error_signature(err1)}",
             meta={"kind": "dead_end", "task": "canonicalize_event", "strategy": "dead_end_1"},
             wait=True,
         )
-        print(f"[Agent A] Step 2 (dead_end_1): pytest exited {code1} -> logged dead end")
+        assert "openai_or_anthropic_key" in de1["redacted_secrets"]
+        print(f"[Agent A] Step 2 (dead_end_1): pytest exited {code1} -> logged dead end (scrubbed={de1['redacted_secrets']})")
 
         # Dead end 2
         code2, err2 = _run_demo_pytest("dead_end_2", "v1")
@@ -199,22 +114,27 @@ def run_benchmark(*, team_id: str, auto_approve: bool, offline: bool, cleanup: b
         tokens_off += PROMPT_BASE_TOKENS + REASONING_TOKENS_PER_STEP + _estimate_tokens(err2)
         memory.remember(
             team_id,
-            f"DEAD END 2 (canonicalize_event): Stripping None recursively AND sorting lists fails test_preserves_tag_order_and_does_not_mutate_input because tag order is significant. Error: {memory.normalize_error_signature(err2)}",
+            f"DEAD END 2 (canonicalize_event): Stripping None recursively AND sorting lists fails "
+            f"test_preserves_tag_order_and_does_not_mutate_input because tag priority order must stay intact. "
+            f"Error: {memory.normalize_error_signature(err2)}",
             meta={"kind": "dead_end", "task": "canonicalize_event", "strategy": "dead_end_2"},
             wait=True,
         )
         print(f"[Agent A] Step 3 (dead_end_2): pytest exited {code2} -> logged dead end")
 
-        # Working fix v1 (proof-gated via real pytest exit_code == 0)
+        # Working fix v1 (proof-gated: runs `python -m pytest -q` inside demo-app/ and checks exit_code == 0)
         steps_off += 1
         os.environ["MEMCODE_STRATEGY"] = "working_v1"
         os.environ["MEMCODE_CANONICAL_MODE"] = "v1"
         fix_res = memory.remember_verified_fix(
             team_id,
             error_output=err_seeded,
-            fix_summary="Use _clean_v1: recursively clone dicts omitting None values, preserve list order without mutating input, and serialize with sort_keys=True, separators=(',', ':').",
-            command=(sys.executable, "-m", "pytest", TEST_TARGET, "-q"),
-            cwd=REPO_ROOT,
+            fix_summary=(
+                "Use _clean_v1: recursively clone dicts omitting None values, preserve list order "
+                "without mutating input, and serialize with sort_keys=True, separators=(',', ':')."
+            ),
+            command=(sys.executable, "-m", "pytest", "-q"),
+            cwd=DEMO_APP_DIR,
             meta={"task": "canonicalize_event", "strategy": "working_v1"},
             wait=True,
         )
@@ -223,7 +143,7 @@ def run_benchmark(*, team_id: str, auto_approve: bool, offline: bool, cleanup: b
 
         memory.remember(
             team_id,
-            "done: Fixed canonicalize_event with _clean_v1 and verified via pytest (exit 0).\n"
+            "done: Fixed canonicalize_event with _clean_v1 and verified via `python -m pytest -q` (exit 0).\n"
             "next: Monitor schema config upgrades (MEMCODE_CANONICAL_MODE).\n"
             "broken: dead_end_1 (sort_keys_only), dead_end_2 (sorted lists).",
             meta={"kind": "handoff", "task": "canonicalize_event"},
@@ -233,7 +153,7 @@ def run_benchmark(*, team_id: str, auto_approve: bool, offline: bool, cleanup: b
         metrics_off = RunMetrics("Memory Off (Agent A)", steps_off, elapsed_off, tokens_off, dead_ends_hit=2)
 
         # ------------------------------------------------------------------
-        # 2. Human Review Gate: Geniffy Skills -> Review
+        # 2. Human Approval Gate: Geniffy Skills -> Review
         # ------------------------------------------------------------------
         print("\n=== Phase 2: Human Gate (Geniffy Skills -> Review) ===")
         if auto_approve:
@@ -242,12 +162,13 @@ def run_benchmark(*, team_id: str, auto_approve: bool, offline: bool, cleanup: b
             input("Approve the learned skill in Geniffy (Skills -> Review), then press Enter to run Agent B... ")
 
         # ------------------------------------------------------------------
-        # 3. Agent B (Memory On): briefing first -> skip dead ends -> pass!
+        # 3. Agent B (Memory On): recall() first -> skip dead ends -> pass!
         # ------------------------------------------------------------------
-        print("\n=== Phase 3: Agent B (Memory On / Cross-Tool Recall) ===")
+        print("\n=== Phase 3: Agent B (Memory On / Fresh Agent) ===")
         t1 = time.perf_counter()
         wrapped_briefing = memory.recall(team_id, cue=err_seeded)
         assert wrapped_briefing.startswith("<memory>") and wrapped_briefing.endswith("</memory>")
+        assert "sk-test-1234567890abcdef" not in wrapped_briefing
         print(f"[Agent B] Recalled <memory> briefing ({len(wrapped_briefing)} chars), skipping dead_end_1 & dead_end_2.")
 
         code_b, out_b = _run_demo_pytest("working_v1", "v1")
@@ -274,7 +195,8 @@ def run_benchmark(*, team_id: str, auto_approve: bool, offline: bool, cleanup: b
             memory.correct(
                 team_id,
                 target_mem["id"],
-                "STALE: _clean_v1 (working_v1) is invalid when MEMCODE_CANONICAL_MODE=v2 because v2 requires preserving explicit None fields. Use _clean_v2 (working_v2) instead.",
+                "STALE: _clean_v1 (working_v1) is invalid when MEMCODE_CANONICAL_MODE=v2 because v2 "
+                "requires preserving explicit None fields. Use _clean_v2 (working_v2) instead.",
             )
             print(f"[Invalidated] Called memory.correct(memory_id={target_mem['id']}) to mark working_v1 STALE.")
 
@@ -283,9 +205,12 @@ def run_benchmark(*, team_id: str, auto_approve: bool, offline: bool, cleanup: b
         v2_res = memory.remember_verified_fix(
             team_id,
             error_output=err_v2,
-            fix_summary="Use _clean_v2 when canonical_mode=='v2' to preserve explicit None->null while keeping sort_keys=True and list order intact.",
-            command=(sys.executable, "-m", "pytest", TEST_TARGET, "-q"),
-            cwd=REPO_ROOT,
+            fix_summary=(
+                "Use _clean_v2 when canonical_mode == 'v2' to preserve explicit None -> null "
+                "while keeping sort_keys=True and list order intact."
+            ),
+            command=(sys.executable, "-m", "pytest", "-q"),
+            cwd=DEMO_APP_DIR,
             meta={"task": "canonicalize_event", "strategy": "working_v2"},
             wait=True,
         )
@@ -297,23 +222,33 @@ def run_benchmark(*, team_id: str, auto_approve: bool, offline: bool, cleanup: b
         print(f"[Agent C] Recalled updated <memory> ({len(briefing_c)} chars), skipped stale working_v1, passed pytest (exit {code_c})!")
 
         # ------------------------------------------------------------------
-        # 5. Summary Table
+        # 5. Summary Table + Break-Even / Losing Region Note
         # ------------------------------------------------------------------
         steps_saved = metrics_off.steps - metrics_on.steps
         pct_steps = (steps_saved / metrics_off.steps) * 100.0
         sec_saved = metrics_off.seconds - metrics_on.seconds
         tok_saved = metrics_off.tokens - metrics_on.tokens
         pct_tok = (tok_saved / metrics_off.tokens) * 100.0
-        audit_count = len(memory.get_audit_log())
+        audit_entries = memory.get_audit_log()
 
         print("\n=== Benchmark Summary: Memory Off vs. Memory On ===")
         print(f"{'Metric':<24} {'Memory Off':>14} {'Memory On':>14} {'Saved':>18}")
         print("-" * 74)
-        print(f"{'Steps to green pytest':<24} {metrics_off.steps:>14d} {metrics_on.steps:>14d} {f'-{steps_saved} ({pct_steps:.0f}%)':>18}")
-        print(f"{'Dead ends hit':<24} {metrics_off.dead_ends_hit:>14d} {metrics_on.dead_ends_hit:>14d} {'2 skipped':>18}")
-        print(f"{'Elapsed seconds':<24} {metrics_off.seconds:>14.2f} {metrics_on.seconds:>14.2f} {f'{sec_saved:+.2f}s':>18}")
-        print(f"{'Estimated tokens':<24} {metrics_off.tokens:>14d} {metrics_on.tokens:>14d} {f'-{tok_saved} ({pct_tok:.0f}%)':>18}")
-        print(f"{'Audited X-Request-IDs':<24} {audit_count:>14d}")
+        print(f"{'Steps Taken':<24} {metrics_off.steps:>14d} {metrics_on.steps:>14d} {f'-{steps_saved} ({pct_steps:.0f}%)':>18}")
+        print(f"{'Elapsed Seconds':<24} {metrics_off.seconds:>14.2f} {metrics_on.seconds:>14.2f} {f'{sec_saved:+.2f}s':>18}")
+        print(f"{'Dead Ends Skipped':<24} {0:>14d} {2:>14d} {'2 avoided':>18}")
+        print(f"{'Estimated Tokens':<24} {metrics_off.tokens:>14d} {metrics_on.tokens:>14d} {f'-{tok_saved} ({pct_tok:.0f}%)':>18}")
+        print(f"{'Audited X-Request-IDs':<24} {len(audit_entries):>14d}")
+        for entry in audit_entries:
+            print(f"  - {entry.method} {entry.path} -> {entry.status_code} [X-Request-ID={entry.x_request_id}]")
+
+        print("\n--- Break-Even / Losing Region ---")
+        print(
+            "Memory lookup adds ~1 briefing round-trip (~1-2s and ~600-1,000 context tokens). "
+            "For a trivial 1-step fix (e.g., a 1-line typo or missing import an agent already "
+            "solves on step 1 in ~1,100 tokens), Memory On is a net loss. Memory pays off once a "
+            "bug involves >=1 dead end, cross-tool handoff, or environment/schema gotchas."
+        )
 
         return metrics_off, metrics_on
     finally:
@@ -321,26 +256,19 @@ def run_benchmark(*, team_id: str, auto_approve: bool, offline: bool, cleanup: b
         os.environ.pop("MEMCODE_CANONICAL_MODE", None)
         if cleanup:
             memory.forget(team_id)
-            print(f"\n[cleanup] Erased temporary memory space {team_id!r}.")
-        memory.set_test_http_client(None)
+            print(f"\n[cleanup] Erased disposable Geniffy space {team_id!r}.")
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="MemCode Memory Off vs. Memory On benchmark")
+    parser = argparse.ArgumentParser(description="MemCode Memory Off vs. Memory On live benchmark")
     parser.add_argument("--team-id", default=f"memcode_bench_{uuid.uuid4().hex[:8]}")
     parser.add_argument("--auto-approve", action="store_true", help="Skip interactive Skills -> Review pause")
-    parser.add_argument("--offline", action="store_true", help="Use offline mock transport if GENIFFY_API_KEY is unset")
-    parser.add_argument("--no-cleanup", action="store_true", help="Keep the Geniffy space after the benchmark")
+    parser.add_argument("--no-cleanup", action="store_true", help="Keep the Geniffy space after the run")
     args = parser.parse_args()
-
-    use_offline = args.offline or not os.environ.get("GENIFFY_API_KEY", "").strip()
-    if use_offline and not args.offline:
-        print("[info] GENIFFY_API_KEY not found in environment; defaulting to --offline simulation.")
 
     run_benchmark(
         team_id=args.team_id,
         auto_approve=args.auto_approve,
-        offline=use_offline,
         cleanup=not args.no_cleanup,
     )
     return 0

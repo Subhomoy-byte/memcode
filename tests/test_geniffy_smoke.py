@@ -1,7 +1,8 @@
 """Live Geniffy smoke test for MemCode (PS-05).
 
-Writes a test note, waits with sources.wait(source.id), verifies briefing()
-recalls it inside <memory>...</memory>, then erases the test space.
+Writes a synthetic note (with a fake secret to verify scrubbing), waits with
+sources.wait(source.id), asserts recall() finds it inside <memory>...</memory>
+tags without the secret, then erases the disposable test space via forget().
 """
 from __future__ import annotations
 
@@ -25,16 +26,24 @@ import memory  # noqa: E402
 )
 def test_geniffy_smoke_write_wait_briefing_and_forget() -> None:
     space_id = f"memcode_smoke_{uuid.uuid4().hex[:10]}"
+    fake_secret = "sk-test-1234567890abcdef"
     memory.clear_audit_log()
 
     try:
         mem = memory.space_for(space_id)
+
+        # Verify strict secret blocking rejects fake secrets before hitting Geniffy
+        with pytest.raises(memory.SecretDetectedError):
+            memory.remember(space_id, f"Leaked token {fake_secret}", strict_secrets=True)
+
         added = memory.remember(
             space_id,
-            "In canonicalize_event, always preserve tag priority order and use _clean_v1 to strip nested None values.",
+            f"In canonicalize_event, always preserve tag priority order and use _clean_v1. Ref: {fake_secret}",
             meta={"kind": "note", "task": "smoke_check", "project": "memcode"},
             wait=False,
         )
+        assert "openai_or_anthropic_key" in added["redacted_secrets"]
+
         # Explicitly verify sources.wait(source.id) completes before recall
         source = mem.sources.wait(added["source_id"])
         assert source.done
@@ -44,6 +53,7 @@ def test_geniffy_smoke_write_wait_briefing_and_forget() -> None:
         assert briefing.startswith("<memory>")
         assert briefing.endswith("</memory>")
         assert "canonicalize_event" in briefing
+        assert fake_secret not in briefing
 
         audit = memory.get_audit_log()
         assert audit

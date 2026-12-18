@@ -1,0 +1,29 @@
+{
+  "mode": "memory_off_baseline",
+  "steps_taken": 4,
+  "dead_ends_hit": 2,
+  "elapsed_seconds": 9.674,
+  "estimated_tokens": 5510,
+  "steps": [
+    {
+      "strategy": "seeded_bug",
+      "exit_code": 1,
+      "estimated_tokens": 1562
+    },
+    {
+      "strategy": "dead_end_1",
+      "exit_code": 1,
+      "estimated_tokens": 1397
+    },
+    {
+      "strategy": "dead_end_2",
+      "exit_code": 1,
+      "estimated_tokens": 1396
+    },
+    {
+      "strategy": "working_v1",
+      "exit_code": 0,
+      "estimated_tokens": 1155
+    }
+  ]
+}
