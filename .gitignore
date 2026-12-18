@@ -22,3 +22,8 @@ out/
 Thumbs.db
 .vscode/
 .idea/
+
+# Graphify machine-local state
+graphify-out/.graphify_python
+graphify-out/.graphify_root
+graphify-out/cache/

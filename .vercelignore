@@ -1,0 +1,15 @@
+# Deploy only the static read-only dashboard to Vercel.
+# Excluding requirements.txt and Python source files prevents Vercel from
+# triggering the Python serverless runtime (PYTHON_ENTRYPOINT_NOT_FOUND).
+requirements.txt
+*.py
+demo-app/
+scripts/
+tests/
+metrics/
+graphify-out/
+docs/
+.env
+.env.*
+AGENT_RULES.md
+README.md
