@@ -25,20 +25,20 @@ import memory  # noqa: E402
 )
 def test_geniffy_smoke_write_wait_briefing_and_forget() -> None:
     space_id = f"memcode_smoke_{uuid.uuid4().hex[:10]}"
-    marker = f"canonicalize_event requires _clean_v1 [{uuid.uuid4().hex[:6]}]"
     memory.clear_audit_log()
 
     try:
         mem = memory.space_for(space_id)
         added = memory.remember(
             space_id,
-            f"Smoke check rule: {marker}. Always preserve tag priority order.",
-            meta={"kind": "note", "task": "smoke_check"},
+            "In canonicalize_event, always preserve tag priority order and use _clean_v1 to strip nested None values.",
+            meta={"kind": "note", "task": "smoke_check", "project": "memcode"},
             wait=False,
         )
         # Explicitly verify sources.wait(source.id) completes before recall
         source = mem.sources.wait(added["source_id"])
         assert source.done
+        assert source.status == "learned"
 
         briefing = memory.recall(space_id, cue="canonicalize_event tag priority order")
         assert briefing.startswith("<memory>")
