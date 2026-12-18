@@ -2356,17 +2356,30 @@
         }
       }
 
+      async function parseJsonSafe(res) {
+        try {
+          return await res.json();
+        } catch (_err) {
+          return {};
+        }
+      }
+
       async function loadUserRepos() {
         state.wsBusy = true;
         refreshWorkspace();
+        let shouldLoadMemories = false;
         try {
           const res = await fetch("/api/repos", { cache: "no-store", credentials: "same-origin" });
-          const body = await res.json();
+          const body = await parseJsonSafe(res);
           if (!res.ok) throw new Error(body.detail || `HTTP ${res.status}`);
           state.repos = Array.isArray(body.repos) ? body.repos : [];
-          if (!state.selectedRepo && state.repos.length) {
-            state.selectedRepo = state.repos[0].full_name;
+          const stillExists = state.repos.some((r) => r.full_name === state.selectedRepo);
+          if (!stillExists) {
+            state.selectedRepo = state.repos.length ? state.repos[0].full_name : "";
+            state.repoMemories = [];
+            state.checkResult = null;
           }
+          shouldLoadMemories = Boolean(state.selectedRepo);
         } catch (err) {
           pushWarning({
             id: "ws-repos-err",
@@ -2380,22 +2393,31 @@
           state.wsBusy = false;
           refreshWorkspace();
         }
+        if (shouldLoadMemories) {
+          await loadRepoMemories();
+        }
       }
 
       async function loadRepoMemories() {
-        if (!state.selectedRepo || !state.selectedRepo.includes("/")) return;
+        if (!state.selectedRepo || !state.selectedRepo.includes("/")) {
+          state.repoMemories = [];
+          refreshWorkspace();
+          return;
+        }
         const [owner, repo] = state.selectedRepo.split("/", 2);
         state.wsBusy = true;
+        state.repoMemories = [];
         refreshWorkspace();
         try {
           const res = await fetch(`/api/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/memories`, {
             cache: "no-store",
             credentials: "same-origin"
           });
-          const body = await res.json();
+          const body = await parseJsonSafe(res);
           if (!res.ok) throw new Error(body.detail || `HTTP ${res.status}`);
           state.repoMemories = Array.isArray(body.memories) ? body.memories : [];
         } catch (err) {
+          state.repoMemories = [];
           pushWarning({
             id: "ws-mems-err",
             level: "warning",
@@ -3108,6 +3130,16 @@
         const copyBtn = e.target.closest("[data-copy]");
         if (copyBtn) {
           copyText(copyBtn.getAttribute("data-copy") || "", copyBtn, copyBtn.getAttribute("data-label") || "Copy");
+        }
+      });
+
+      appEl.addEventListener("change", async (e) => {
+        if (e.target && e.target.id === "ws-repo-select") {
+          state.selectedRepo = e.target.value;
+          state.checkResult = null;
+          state.saveFeedback = "";
+          state.repoMemories = [];
+          await loadRepoMemories();
         }
       });
 

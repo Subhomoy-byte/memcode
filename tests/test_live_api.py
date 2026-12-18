@@ -136,6 +136,93 @@ def test_auth_login_and_callback_redirects(monkeypatch: pytest.MonkeyPatch) -> N
     assert r_denied.headers["location"] == "/?auth_error=access_denied#workspace"
 
 
+def test_connect_repo_lists_repos_and_memories_without_leaking_secrets(monkeypatch: pytest.MonkeyPatch) -> None:
+    _set_server_env(monkeypatch)
+    cookie = live_api._seal_session({"login": "alice", "gh_token": "gho_secret_token_value_123"})  # noqa: SLF001
+
+    def gh_handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/user/repos":
+            return httpx.Response(
+                200,
+                json=[
+                    {
+                        "full_name": "alice/my.app",
+                        "private": True,
+                        "default_branch": "main",
+                        "updated_at": "2026-12-18T00:00:00Z",
+                        "html_url": "https://github.com/alice/my.app",
+                    }
+                ],
+            )
+        if request.url.path == "/repos/alice/my.app":
+            return httpx.Response(200, json={"default_branch": "main"})
+        return httpx.Response(404, json={"message": "Not Found"})
+
+    def geniffy_handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/v1/memories":
+            return httpx.Response(
+                200,
+                headers={"X-Request-ID": "req_list_mems_1"},
+                json={
+                    "memories": [
+                        {
+                            "id": 7,
+                            "text": "[DEAD END] Avoid mutating default list arg",
+                            "kind": "detail",
+                            "status": "current",
+                            "source": {"labels": {"kind": "dead_end"}},
+                        }
+                    ]
+                },
+            )
+        return httpx.Response(404, json={"error": {"message": "not found"}})
+
+    orig_async_client = httpx.AsyncClient
+    mock_transport = httpx.MockTransport(gh_handler)
+
+    def fake_async_client(*args, **kwargs):
+        kwargs["transport"] = mock_transport
+        return orig_async_client(*args, **kwargs)
+
+    mock_geniffy_http = httpx.Client(
+        transport=httpx.MockTransport(geniffy_handler),
+        event_hooks={"request": [memory._record_request_start], "response": [memory._record_response_audit]},  # noqa: SLF001
+    )
+    memory.clear_audit_log()
+    memory.set_test_http_client(mock_geniffy_http)
+    try:
+        client = TestClient(live_api.app)
+        client.cookies.set(live_api.SESSION_COOKIE, cookie)
+        with patch.object(live_api.httpx, "AsyncClient", side_effect=fake_async_client):
+            repos_resp = client.get("/api/repos")
+            assert repos_resp.status_code == 200
+            repos_body = repos_resp.json()
+            assert len(repos_body["repos"]) == 1
+            repo_item = repos_body["repos"][0]
+            assert repo_item["full_name"] == "alice/my.app"
+            assert repo_item["space_id"] == live_api._validate_repo("alice", "my.app")[2]  # noqa: SLF001
+
+            mem_resp = client.get("/api/repos/alice/my.app/memories")
+            assert mem_resp.status_code == 200
+            mem_body = mem_resp.json()
+            assert mem_body["space_id"] == repo_item["space_id"]
+            assert len(mem_body["memories"]) == 1
+            assert mem_body["memories"][0]["id"] == 7
+            assert "req_list_mems_1" in mem_body["x_request_ids"]
+
+        combined = json.dumps({"repos": repos_body, "memories": mem_body})
+        for secret in (
+            "gnf_test_server_secret_123456",
+            "gh_client_secret_test",
+            "super_test_session_secret_for_fernet_001",
+            "gho_secret_token_value_123",
+        ):
+            assert secret not in combined
+    finally:
+        memory.set_test_http_client(None)
+        memory.clear_audit_log()
+
+
 def test_check_endpoint_calls_real_memory_recall_and_flags_dead_end(monkeypatch: pytest.MonkeyPatch) -> None:
     _set_server_env(monkeypatch)
     cookie = live_api._seal_session({"login": "alice", "gh_token": "tok_123"})  # noqa: SLF001
