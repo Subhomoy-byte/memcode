@@ -1189,6 +1189,226 @@
         scroll-behavior: auto !important;
       }
     }
+
+    /* Grounded warning pop-up tab (matte solid layer, zero blur jank) */
+    .warn-dock {
+      position: fixed;
+      right: 20px;
+      bottom: 20px;
+      z-index: 60;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 10px;
+      max-width: calc(100vw - 28px);
+      pointer-events: none;
+    }
+
+    .warn-dock > * {
+      pointer-events: auto;
+    }
+
+    .warn-tab {
+      appearance: none;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 14px;
+      border-radius: var(--r-pill);
+      border: 1px solid var(--line-strong);
+      background: var(--bg-surface);
+      color: var(--ink-2);
+      font-family: inherit;
+      font-size: 12.5px;
+      font-weight: 600;
+      box-shadow: 0 6px 20px -6px rgba(17, 24, 39, 0.2), 0 1px 3px rgba(17, 24, 39, 0.08);
+      cursor: pointer;
+      transition: background 140ms var(--ease), border-color 140ms var(--ease), transform 140ms var(--ease);
+    }
+
+    .warn-tab:hover {
+      background: var(--bg-subtle);
+      transform: translateY(-1px);
+    }
+
+    .warn-tab.is-warning {
+      background: var(--warn-bg);
+      border-color: var(--warn-line);
+      color: var(--warn-ink);
+    }
+
+    .warn-tab.is-error {
+      background: var(--bad-bg);
+      border-color: var(--bad-line);
+      color: var(--bad-ink);
+    }
+
+    .warn-count {
+      font-family: var(--mono);
+      font-size: 11px;
+      font-variant-numeric: tabular-nums;
+      padding: 1px 6px;
+      border-radius: var(--r-pill);
+      background: rgba(17, 24, 39, 0.08);
+    }
+
+    .warn-popup {
+      width: min(400px, calc(100vw - 28px));
+      max-height: min(68vh, 460px);
+      display: flex;
+      flex-direction: column;
+      border-radius: var(--r-sheet);
+      background: var(--bg-surface);
+      border: 1px solid var(--line-strong);
+      box-shadow: 0 18px 44px -12px rgba(17, 24, 39, 0.24), 0 2px 8px rgba(17, 24, 39, 0.08);
+      overflow: hidden;
+    }
+
+    .warn-popup[hidden] {
+      display: none;
+    }
+
+    .warn-head {
+      padding: 12px 14px;
+      background: var(--bg-subtle);
+      border-bottom: 1px solid var(--line-faint);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .warn-title {
+      margin: 0;
+      font-size: 13px;
+      font-weight: 650;
+      color: var(--ink);
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+    }
+
+    .warn-close {
+      appearance: none;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--ink-3);
+      width: 26px;
+      height: 26px;
+      border-radius: 6px;
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+    }
+
+    .warn-close:hover {
+      background: var(--bg-inset);
+      border-color: var(--line);
+      color: var(--ink);
+    }
+
+    .warn-guard {
+      padding: 8px 14px;
+      font-size: 11.5px;
+      color: var(--ink-2);
+      background: var(--accent-soft);
+      border-bottom: 1px solid var(--line-faint);
+      line-height: 1.4;
+    }
+
+    .warn-list {
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .warn-item {
+      padding: 12px 14px;
+      border-bottom: 1px solid var(--line-faint);
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .warn-item:last-child {
+      border-bottom: 0;
+    }
+
+    .warn-item-top {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .warn-item-title {
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--ink);
+    }
+
+    .warn-detail {
+      margin: 0;
+      font-family: var(--mono);
+      font-size: 11px;
+      line-height: 1.45;
+      color: var(--ink-2);
+      background: var(--bg-subtle);
+      border: 1px solid var(--line-faint);
+      border-radius: 6px;
+      padding: 7px 9px;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+
+    .warn-meta {
+      font-size: 11.5px;
+      color: var(--ink-3);
+      line-height: 1.4;
+    }
+
+    .warn-empty {
+      padding: 20px 14px;
+      text-align: center;
+      font-size: 12.5px;
+      color: var(--ink-3);
+    }
+
+    .warn-actions {
+      padding: 10px 14px;
+      background: var(--bg-subtle);
+      border-top: 1px solid var(--line-faint);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .warn-btn {
+      appearance: none;
+      border: 1px solid var(--line);
+      background: var(--bg-surface);
+      color: var(--ink-2);
+      font-family: inherit;
+      font-size: 11.5px;
+      font-weight: 550;
+      padding: 4px 10px;
+      border-radius: 6px;
+      cursor: pointer;
+    }
+
+    .warn-btn:hover {
+      background: var(--bg-inset);
+      border-color: var(--line-strong);
+      color: var(--ink);
+    }
+
+    @media (max-width: 720px) {
+      .warn-dock {
+        right: 12px;
+        bottom: 12px;
+      }
+    }
   </style>
 </head>
 <body>
@@ -1231,24 +1451,39 @@
     </section>
   </main>
 
+  <aside class="warn-dock" id="warn-dock" aria-label="Runtime warnings and diagnostics">
+    <section class="warn-popup" id="warn-popup" role="region" aria-labelledby="warn-popup-title" hidden></section>
+    <button type="button" class="warn-tab" id="warn-tab" aria-expanded="false" aria-controls="warn-popup">
+      <span>System checks</span>
+      <span class="warn-count" id="warn-count">0</span>
+    </button>
+  </aside>
+
   <script>
     (function () {
       "use strict";
 
       const appEl = document.getElementById("app");
       const statusEl = document.getElementById("topbar-status");
+      const warnPopupEl = document.getElementById("warn-popup");
+      const warnTabEl = document.getElementById("warn-tab");
 
+      const MAX_WARNINGS = 30;
       const state = {
         data: null,
         rate: 3.0,
         stageId: null,
         auditMethod: "all",
         auditQuery: "",
-        role: "all"
+        role: "all",
+        warnings: [],
+        warnPopupOpen: false
       };
 
       const SVG = {
         shield: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path><path d="m9 12 2 2 4-4"></path></svg>',
+        alert: '<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"></path><path d="M12 9v4"></path><path d="M12 17h.01"></path></svg>',
+        close: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></svg>',
         info: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9.5"></circle><path d="M12 16v-4"></path><path d="M12 8h.01"></path></svg>',
         check: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg>',
         clock: '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 7v5l3 2"></path></svg>',
@@ -1277,6 +1512,140 @@
         return Number.isNaN(d.getTime()) ? String(iso) : d.toISOString().replace("T", " ").slice(0, 19) + " UTC";
       };
       const stageGlyph = (s) => s === "completed" ? SVG.check : s === "current" ? SVG.clock : s === "invalidated" ? SVG.ban : SVG.dot;
+
+      function renderWarningDock() {
+        if (!warnTabEl || !warnPopupEl) return;
+        const count = state.warnings.length;
+        const hasError = state.warnings.some((w) => w.level === "error");
+        const hasWarn = count > 0;
+
+        warnTabEl.classList.toggle("is-error", hasError);
+        warnTabEl.classList.toggle("is-warning", !hasError && hasWarn);
+        warnTabEl.setAttribute("aria-expanded", String(state.warnPopupOpen));
+        warnTabEl.innerHTML = `${hasWarn ? SVG.alert : SVG.shield}<span>${hasError ? "Errors" : hasWarn ? "Warnings" : "Checks OK"}</span><span class="warn-count">${count}</span>`;
+
+        warnPopupEl.hidden = !state.warnPopupOpen;
+        warnPopupEl.setAttribute("role", hasError ? "alert" : "region");
+        warnPopupEl.setAttribute("aria-live", hasError ? "assertive" : "polite");
+
+        if (!state.warnPopupOpen) return;
+
+        warnPopupEl.innerHTML = `
+          <div class="warn-head">
+            <h2 class="warn-title" id="warn-popup-title">${hasWarn ? SVG.alert : SVG.shield}<span>${hasError ? "Runtime error detected" : hasWarn ? "Verified warnings" : "All runtime checks clean"}</span></h2>
+            <button type="button" class="warn-close" data-warn-close aria-label="Close warning tab">${SVG.close}</button>
+          </div>
+          <div class="warn-guard">
+            <strong>Anti-hallucination rule:</strong> Shows only observed runtime signals. Memory will not guess root causes or write unverified fixes to Geniffy from the browser.
+          </div>
+          <div class="warn-list">
+            ${count ? state.warnings.map((w) => `
+              <article class="warn-item">
+                <div class="warn-item-top">
+                  <span class="warn-item-title">${esc(w.title)}</span>
+                  <span class="badge ${w.level === "error" ? "badge-bad" : "badge-warn"}">${esc(w.level)}</span>
+                </div>
+                <pre class="warn-detail">${esc(w.detail)}</pre>
+                <div class="warn-meta"><strong>Source:</strong> ${esc(w.source)} · ${esc(fmtTime(w.timestamp))}</div>
+                <div class="warn-meta"><strong>Next step:</strong> ${esc(w.recovery)}</div>
+              </article>
+            `).join("") : `<div class="warn-empty">No data, schema, HTTP, or JS runtime issues observed in this session.</div>`}
+          </div>
+          <div class="warn-actions">
+            <button type="button" class="warn-btn" data-warn-copy ${count ? "" : "disabled"}>Copy diagnostics</button>
+            <button type="button" class="warn-btn" data-warn-clear ${count ? "" : "disabled"}>Clear alerts</button>
+          </div>
+        `;
+      }
+
+      function pushWarning(entry, autoOpen = true) {
+        if (!entry || !entry.id) return;
+        const idx = state.warnings.findIndex((w) => w.id === entry.id);
+        const record = {
+          id: String(entry.id),
+          level: entry.level === "error" ? "error" : "warning",
+          title: String(entry.title || "Runtime warning"),
+          source: String(entry.source || "browser"),
+          detail: String(entry.detail || "No additional runtime message was provided."),
+          recovery: String(entry.recovery || "No automated fix asserted — inspect the source log."),
+          timestamp: entry.timestamp || new Date().toISOString()
+        };
+        if (idx >= 0) {
+          state.warnings[idx] = record;
+        } else {
+          state.warnings.unshift(record);
+          if (state.warnings.length > MAX_WARNINGS) {
+            state.warnings.length = MAX_WARNINGS;
+          }
+          if (autoOpen) state.warnPopupOpen = true;
+        }
+        renderWarningDock();
+      }
+
+      function validateDataSchema(data) {
+        const issues = [];
+        if (!data || typeof data !== "object" || Array.isArray(data)) {
+          return ["dashboard/data.json did not decode to a JSON object."];
+        }
+        for (const key of ["schema_version", "roi", "audit", "sources_status"]) {
+          if (!(key in data) || data[key] == null) {
+            issues.push(`Missing required top-level key: "${key}"`);
+          }
+        }
+        if (data.audit && !Array.isArray(data.audit.recent_requests)) {
+          issues.push("audit.recent_requests is not an array");
+        }
+        return issues;
+      }
+
+      function inspectPayloadWarnings(data) {
+        const missing = (data.sources_status && Array.isArray(data.sources_status.missing_artifacts))
+          ? data.sources_status.missing_artifacts
+          : [];
+        if (missing.length) {
+          pushWarning({
+            id: `missing:${missing.join(",")}`,
+            level: "warning",
+            title: "Incomplete benchmark snapshot",
+            source: "dashboard/data.json (sources_status.missing_artifacts)",
+            detail: `Missing artifact(s): ${missing.join(", ")}. ROI savings remain blank instead of showing fabricated values.`,
+            recovery: "Record the missing run and re-run `python scripts/export_dashboard_data.py`."
+          }, true);
+        }
+
+        const scrubber = (data.audit && data.audit.secret_scrubber) || {};
+        if (scrubber.active === false) {
+          pushWarning({
+            id: "scrubber-inactive",
+            level: "error",
+            title: "Secret scrubber reported inactive",
+            source: "dashboard/data.json (audit.secret_scrubber.active)",
+            detail: "audit.secret_scrubber.active is false in the exported snapshot.",
+            recovery: "Verify memory.py secret scrubbing before exporting or sharing data.json."
+          }, true);
+        } else if (Number(scrubber.export_scrub_findings) > 0) {
+          pushWarning({
+            id: `scrub-findings:${scrubber.export_scrub_findings}`,
+            level: "warning",
+            title: "Secret material was redacted during export",
+            source: "dashboard/data.json (audit.secret_scrubber.export_scrub_findings)",
+            detail: `Exporter scrubbed ${scrubber.export_scrub_findings} finding type(s) before writing dashboard/data.json.`,
+            recovery: "Inspect the source logs in metrics/ to confirm no credential was written to disk."
+          }, true);
+        }
+
+        const reqs = (data.audit && Array.isArray(data.audit.recent_requests)) ? data.audit.recent_requests : [];
+        reqs.filter((r) => Number(r.status_code) >= 400).slice(0, 5).forEach((r) => {
+          pushWarning({
+            id: `http:${r.x_request_id || r.path}:${r.status_code}`,
+            level: "error",
+            title: `Recorded API error (HTTP ${r.status_code})`,
+            source: `audit_log (${r.method || "?"} ${r.path || "?"})`,
+            detail: `status_code=${r.status_code}\nX-Request-ID=${r.x_request_id || "none"}\nspace=${r.space || "unknown"}`,
+            recovery: "Look up this X-Request-ID in your Geniffy or terminal logs; no cause is inferred here."
+          }, true);
+        });
+      }
 
       function roiCellsMarkup() {
         const roi = state.data.roi || {};
@@ -1756,10 +2125,81 @@
                 label.textContent = prev;
               }, 1200);
             }
-          } catch (_err) {
+          } catch (err) {
             copyBtn.title = val;
+            pushWarning({
+              id: `clipboard:${val.slice(0, 12)}`,
+              level: "warning",
+              title: "Clipboard copy blocked by browser",
+              source: "navigator.clipboard.writeText",
+              detail: `Error: ${(err && err.message) || "Permission denied"}\nValue: ${val}`,
+              recovery: "Copy the X-Request-ID manually from the detail block above."
+            }, true);
           }
         }
+      });
+
+      if (warnTabEl) {
+        warnTabEl.addEventListener("click", () => {
+          state.warnPopupOpen = !state.warnPopupOpen;
+          renderWarningDock();
+        });
+      }
+
+      if (warnPopupEl) {
+        warnPopupEl.addEventListener("click", async (e) => {
+          if (e.target.closest("[data-warn-close]")) {
+            state.warnPopupOpen = false;
+            renderWarningDock();
+            return;
+          }
+          if (e.target.closest("[data-warn-clear]")) {
+            state.warnings = [];
+            state.warnPopupOpen = false;
+            renderWarningDock();
+            return;
+          }
+          const copyDiagBtn = e.target.closest("[data-warn-copy]");
+          if (copyDiagBtn && state.warnings.length) {
+            const report = JSON.stringify({
+              product: "RelayMemory",
+              note: "Observed client/snapshot warnings only — not persisted to Geniffy.",
+              warnings: state.warnings
+            }, null, 2);
+            try {
+              await navigator.clipboard.writeText(report);
+              copyDiagBtn.textContent = "Copied";
+              setTimeout(() => { copyDiagBtn.textContent = "Copy diagnostics"; }, 1200);
+            } catch (_err) {
+              copyDiagBtn.textContent = "Copy blocked";
+            }
+          }
+        });
+      }
+
+      window.addEventListener("error", (event) => {
+        const where = event.filename ? `${event.filename}:${event.lineno || 0}` : "runtime";
+        pushWarning({
+          id: `js:${event.message || "error"}:${event.lineno || 0}`,
+          level: "error",
+          title: "JavaScript runtime error",
+          source: where,
+          detail: String(event.message || "Unknown runtime error (no details exposed by browser)."),
+          recovery: "Inspect the browser DevTools Console. No automated fix is guessed."
+        }, true);
+      });
+
+      window.addEventListener("unhandledrejection", (event) => {
+        const reason = event.reason;
+        const msg = reason && reason.message ? reason.message : String(reason || "Unhandled promise rejection");
+        pushWarning({
+          id: `promise:${msg.slice(0, 60)}`,
+          level: "error",
+          title: "Unhandled async failure",
+          source: "window.unhandledrejection",
+          detail: msg,
+          recovery: "Check the network tab and console; this failure is not written to memory."
+        }, true);
       });
 
       appEl.addEventListener("input", (e) => {
@@ -1771,6 +2211,12 @@
       });
 
       document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape" && state.warnPopupOpen) {
+          state.warnPopupOpen = false;
+          renderWarningDock();
+          if (warnTabEl) warnTabEl.focus();
+          return;
+        }
         const search = document.getElementById("audit-search");
         if (!search) return;
         if (e.key === "/" && document.activeElement !== search && !/input|textarea|select/i.test((document.activeElement || {}).tagName || "")) {
@@ -1786,17 +2232,38 @@
       });
 
       async function boot() {
+        renderWarningDock();
         try {
           const res = await fetch("./data.json", { cache: "no-store" });
           if (!res.ok) throw new Error(`HTTP ${res.status} loading data.json`);
           const data = await res.json();
+          const schemaIssues = validateDataSchema(data);
+          if (schemaIssues.length) {
+            pushWarning({
+              id: "schema-invalid",
+              level: "error",
+              title: "Invalid dashboard/data.json schema",
+              source: "validateDataSchema",
+              detail: schemaIssues.join("\n"),
+              recovery: "Regenerate the snapshot with `python scripts/export_dashboard_data.py`."
+            }, true);
+          }
           state.data = data;
           if (data.roi && typeof data.roi.usd_per_1m_tokens === "number") {
             state.rate = data.roi.usd_per_1m_tokens;
           }
           renderInitial(data);
+          inspectPayloadWarnings(data);
         } catch (err) {
           statusEl.innerHTML = '<span class="badge badge-bad">data.json unavailable</span>';
+          pushWarning({
+            id: "data-load-failed",
+            level: "error",
+            title: "Failed to load dashboard/data.json",
+            source: "fetch('./data.json')",
+            detail: String((err && err.message) || err || "Unknown fetch error"),
+            recovery: "Run `python scripts/export_dashboard_data.py` and serve via `python -m http.server 8000 -d dashboard`."
+          }, true);
           appEl.innerHTML = `
             <div class="error-box" role="alert">
               <h2>Unable to load dashboard/data.json</h2>
