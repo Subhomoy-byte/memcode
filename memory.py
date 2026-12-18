@@ -19,6 +19,7 @@ import math
 import os
 import re
 import subprocess
+import sys
 import threading
 import time
 from collections import Counter, deque
@@ -182,9 +183,12 @@ def _maybe_init_sentry() -> bool:
 
 
 def _report_error(exc: Exception, *, operation: str, team_id: str) -> None:
-    """Track error counter and forward scrubbed summary to opt-in Sentry if enabled."""
-    with _OBS_LOCK:
-        _METRICS["error_calls"] += 1
+    """Count transport-only failures (GeniffyError.status is None) and report to opt-in Sentry."""
+    has_http_status = getattr(exc, "status", None) is not None or getattr(exc, "status_code", None) is not None
+    if not has_http_status:
+        with _OBS_LOCK:
+            _METRICS["total_calls"] += 1
+            _METRICS["error_calls"] += 1
     if not _maybe_init_sentry():
         return
     try:
@@ -275,15 +279,24 @@ def set_test_http_client(http_client: Optional[httpx.Client], *, dummy_api_key: 
         )
 
 
+def _record_request_start(request: httpx.Request) -> None:
+    """httpx request hook recording monotonic start timestamp for reliable latency measurement."""
+    request.extensions["relaymemory_start"] = time.perf_counter()
+
+
 def _record_response_audit(response: httpx.Response) -> None:
     """httpx response hook capturing X-Request-ID, latency, and SLA metrics on every call."""
     req = response.request
     req_id = response.headers.get("x-request-id") or response.headers.get("X-Request-ID")
     space = req.headers.get("x-geniffy-space") or req.headers.get("X-Geniffy-Space")
-    try:
-        latency_ms: Optional[float] = round(response.elapsed.total_seconds() * 1000.0, 2)
-    except RuntimeError:
-        latency_ms = None
+    start = req.extensions.get("relaymemory_start")
+    if isinstance(start, (int, float)):
+        latency_ms: Optional[float] = round(max(0.0, (time.perf_counter() - start) * 1000.0), 2)
+    else:
+        try:
+            latency_ms = round(response.elapsed.total_seconds() * 1000.0, 2)
+        except RuntimeError:
+            latency_ms = None
     entry = AuditRecord(
         timestamp=datetime.now(timezone.utc).isoformat(),
         method=req.method,
@@ -329,7 +342,7 @@ def _get_shared_http_client() -> httpx.Client:
     if _HTTP_CLIENT is None or _HTTP_CLIENT.is_closed:
         _HTTP_CLIENT = httpx.Client(
             timeout=60.0,
-            event_hooks={"response": [_record_response_audit]},
+            event_hooks={"request": [_record_request_start], "response": [_record_response_audit]},
         )
     return _HTTP_CLIENT
 
@@ -772,6 +785,20 @@ def remember(
     }
 
 
+def _format_portable_command(cmd_list: Sequence[str]) -> str:
+    """Format a verification command portably without leaking local interpreter paths."""
+    if not cmd_list:
+        return ""
+    head = cmd_list[0]
+    try:
+        if head == sys.executable or Path(head).resolve() == Path(sys.executable).resolve():
+            head = "python"
+    except OSError:
+        if head == sys.executable:
+            head = "python"
+    return " ".join([head, *cmd_list[1:]])
+
+
 def remember_verified_fix(
     team_id: str,
     *,
@@ -785,7 +812,7 @@ def remember_verified_fix(
     """Run the verification command and persist a working_fix ONLY if exit code == 0."""
     work_dir = cwd or Path.cwd()
     cmd_list = list(command)
-    cmd_str = " ".join(cmd_list)
+    cmd_str = _format_portable_command(cmd_list)
     proc = subprocess.run(
         cmd_list,
         cwd=str(work_dir),

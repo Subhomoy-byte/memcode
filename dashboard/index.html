@@ -1656,10 +1656,18 @@
         const baseUsd = fmtUsd(base.estimated_tokens, r);
         const savedUsd = fmtUsd(roi.estimated_tokens_saved, r);
 
+        const fmtSavedDelta = (saved) => {
+          const n = Number(saved);
+          if (saved == null || Number.isNaN(n)) return null;
+          if (n > 0) return `-${fmtInt(n)}`;
+          if (n < 0) return `+${fmtInt(Math.abs(n))}`;
+          return "0";
+        };
+
         const cells = [
           {
             label: "Steps Saved",
-            val: complete && roi.steps_saved != null ? `-${fmtInt(roi.steps_saved)}` : "Awaiting run",
+            val: complete && roi.steps_saved != null ? fmtSavedDelta(roi.steps_saved) : "Awaiting run",
             sub: complete && roi.steps_saved_pct != null ? `${roi.steps_saved_pct}% vs ${fmtInt(base.steps_taken)}-step baseline` : `Baseline: ${fmtInt(base.steps_taken) || "—"} steps`,
             await: !complete || roi.steps_saved == null
           },
@@ -1677,7 +1685,7 @@
           },
           {
             label: "Estimated Tokens Saved",
-            val: complete && roi.estimated_tokens_saved != null ? `-${fmtInt(roi.estimated_tokens_saved)}` : "Awaiting run",
+            val: complete && roi.estimated_tokens_saved != null ? fmtSavedDelta(roi.estimated_tokens_saved) : "Awaiting run",
             sub: complete && roi.estimated_tokens_saved_pct != null ? `${roi.estimated_tokens_saved_pct}% of ${fmtInt(base.estimated_tokens)} tok` : `Baseline: ${fmtInt(base.estimated_tokens) || "—"} tok`,
             await: !complete || roi.estimated_tokens_saved == null
           },
