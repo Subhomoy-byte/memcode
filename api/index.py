@@ -21,6 +21,7 @@ import re
 import secrets
 import sys
 import time
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import urlencode
@@ -72,6 +73,203 @@ def _auth_configured() -> bool:
 
 def _geniffy_configured() -> bool:
     return bool(os.environ.get("GENIFFY_API_KEY", "").strip())
+
+
+def _supabase_config() -> Optional[Tuple[str, str]]:
+    url = os.environ.get("SUPABASE_URL", "").strip().rstrip("/")
+    key = os.environ.get("SUPABASE_SERVICE_ROLE_KEY", "").strip()
+    if not url or not key:
+        return None
+    return url, key
+
+
+def _supabase_configured() -> bool:
+    return _supabase_config() is not None
+
+
+def _supabase_headers(service_key: str, prefer: Optional[str] = None) -> Dict[str, str]:
+    headers = {
+        "apikey": service_key,
+        "Authorization": f"Bearer {service_key}",
+        "Content-Type": "application/json",
+    }
+    if prefer:
+        headers["Prefer"] = prefer
+    return headers
+
+
+def _iso_now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+async def _sb_upsert_user(user_body: Dict[str, Any]) -> Optional[str]:
+    cfg = _supabase_config()
+    gh_id = user_body.get("id")
+    login = str(user_body.get("login") or "").strip()
+    if not cfg or gh_id is None or not login:
+        return None
+    url, key = cfg
+    payload = {
+        "github_id": int(gh_id),
+        "login": login,
+        "display_name": (str(user_body.get("name")).strip() or None) if user_body.get("name") else None,
+        "email": (str(user_body.get("email")).strip() or None) if user_body.get("email") else None,
+        "avatar_url": str(user_body.get("avatar_url") or "") or None,
+        "html_url": str(user_body.get("html_url") or "") or None,
+        "last_login_at": _iso_now(),
+    }
+    try:
+        async with httpx.AsyncClient(timeout=8.0) as client:
+            resp = await client.post(
+                f"{url}/rest/v1/users",
+                params={"on_conflict": "github_id"},
+                headers=_supabase_headers(key, prefer="resolution=merge-duplicates,return=representation"),
+                json=payload,
+            )
+        if resp.status_code < 400:
+            rows = resp.json()
+            if isinstance(rows, list) and rows and rows[0].get("id"):
+                return str(rows[0]["id"])
+    except Exception:
+        return None
+    return None
+
+
+async def _sb_create_session(jti: str, user_id: str, exp_ts: int) -> None:
+    cfg = _supabase_config()
+    if not cfg or not jti or not user_id:
+        return
+    url, key = cfg
+    payload = {
+        "jti": jti,
+        "user_id": user_id,
+        "expires_at": datetime.fromtimestamp(exp_ts, tz=timezone.utc).isoformat(),
+    }
+    try:
+        async with httpx.AsyncClient(timeout=8.0) as client:
+            await client.post(
+                f"{url}/rest/v1/api_sessions",
+                headers=_supabase_headers(key, prefer="return=minimal"),
+                json=payload,
+            )
+    except Exception:
+        return
+
+
+async def _sb_revoke_session(jti: str) -> None:
+    cfg = _supabase_config()
+    if not cfg or not jti:
+        return
+    url, key = cfg
+    try:
+        async with httpx.AsyncClient(timeout=8.0) as client:
+            await client.patch(
+                f"{url}/rest/v1/api_sessions",
+                params={"jti": f"eq.{jti}"},
+                headers=_supabase_headers(key, prefer="return=minimal"),
+                json={"revoked_at": _iso_now()},
+            )
+    except Exception:
+        return
+
+
+async def _sb_is_session_revoked(jti: str) -> bool:
+    cfg = _supabase_config()
+    if not cfg or not jti:
+        return False
+    url, key = cfg
+    try:
+        async with httpx.AsyncClient(timeout=6.0) as client:
+            resp = await client.get(
+                f"{url}/rest/v1/api_sessions",
+                params={"select": "revoked_at", "jti": f"eq.{jti}", "limit": "1"},
+                headers=_supabase_headers(key),
+            )
+        if resp.status_code == 200:
+            rows = resp.json()
+            if isinstance(rows, list) and rows and rows[0].get("revoked_at"):
+                return True
+    except Exception:
+        return False
+    return False
+
+
+async def _sb_upsert_connected_repo(
+    user_id: Optional[str],
+    owner: str,
+    repo: str,
+    space_id: str,
+    repo_meta: Optional[Dict[str, Any]] = None,
+) -> None:
+    cfg = _supabase_config()
+    if not cfg or not user_id:
+        return
+    url, key = cfg
+    meta = repo_meta or {}
+    payload = {
+        "user_id": user_id,
+        "github_repo_id": int(meta["id"]) if meta.get("id") is not None else None,
+        "owner": owner,
+        "name": repo,
+        "full_name": f"{owner}/{repo}",
+        "space_id": space_id,
+        "is_private": bool(meta.get("private")),
+        "default_branch": str(meta.get("default_branch") or "main"),
+        "html_url": str(meta.get("html_url") or "") or None,
+        "last_synced_at": _iso_now(),
+    }
+    try:
+        async with httpx.AsyncClient(timeout=8.0) as client:
+            await client.post(
+                f"{url}/rest/v1/connected_repos",
+                params={"on_conflict": "user_id,full_name"},
+                headers=_supabase_headers(key, prefer="resolution=merge-duplicates,return=minimal"),
+                json=payload,
+            )
+    except Exception:
+        return
+
+
+async def _sb_log_audit(
+    *,
+    user_id: Optional[str],
+    action: str,
+    repo_full_name: Optional[str] = None,
+    space_id: Optional[str] = None,
+    status_code: int = 200,
+    x_request_ids: Optional[List[str]] = None,
+    metadata: Optional[Dict[str, Any]] = None,
+) -> None:
+    cfg = _supabase_config()
+    if not cfg:
+        return
+    url, key = cfg
+    payload = {
+        "user_id": user_id or None,
+        "repo_full_name": repo_full_name,
+        "space_id": space_id,
+        "action": action[:64],
+        "status_code": status_code,
+        "x_request_ids": list(x_request_ids or [])[:20],
+        "metadata": metadata or {},
+    }
+    try:
+        async with httpx.AsyncClient(timeout=6.0) as client:
+            await client.post(
+                f"{url}/rest/v1/audit_events",
+                headers=_supabase_headers(key, prefer="return=minimal"),
+                json=payload,
+            )
+    except Exception:
+        return
+
+
+async def _require_active_session(request: Request) -> Dict[str, Any]:
+    session = _require_session(request)
+    jti = str(session.get("jti") or "")
+    if jti and await _sb_is_session_revoked(jti):
+        raise HTTPException(status_code=401, detail="Your session has ended. Please sign in with GitHub again.")
+    return session
 
 
 def _fernet() -> Fernet:
@@ -249,6 +447,7 @@ def api_status(request: Request) -> Dict[str, Any]:
     return {
         "auth_configured": _auth_configured(),
         "geniffy_configured": _geniffy_configured(),
+        "supabase_configured": _supabase_configured(),
         "missing_env": _missing_env(),
         "callback_url": f"{_base_url(request)}/api/auth/callback",
         "authenticated": bool(user),
@@ -319,11 +518,25 @@ async def auth_callback(request: Request, code: str = "", state: str = "", error
             return RedirectResponse(url="/?auth_error=user_lookup_failed#workspace", status_code=302)
         user_body = user_resp.json()
 
+    user_id = await _sb_upsert_user(user_body)
+    jti = secrets.token_urlsafe(16)
+    exp_ts = int(time.time()) + SESSION_TTL_SECONDS
+    if user_id:
+        await _sb_create_session(jti, user_id, exp_ts)
+    await _sb_log_audit(
+        user_id=user_id,
+        action="login",
+        status_code=200,
+        metadata={"login": str(user_body.get("login") or "")},
+    )
+
     sealed = _seal_session({
         "login": str(user_body.get("login") or ""),
         "avatar_url": str(user_body.get("avatar_url") or ""),
         "html_url": str(user_body.get("html_url") or ""),
         "gh_token": gh_token,
+        "user_id": user_id,
+        "jti": jti,
     })
     resp = RedirectResponse(url="/#workspace", status_code=302)
     resp.delete_cookie(OAUTH_STATE_COOKIE, path="/")
@@ -340,7 +553,18 @@ async def auth_callback(request: Request, code: str = "", state: str = "", error
 
 
 @app.post("/api/auth/logout")
-def auth_logout() -> JSONResponse:
+async def auth_logout(request: Request) -> JSONResponse:
+    session = _read_session(request)
+    if session:
+        jti = str(session.get("jti") or "")
+        if jti:
+            await _sb_revoke_session(jti)
+        await _sb_log_audit(
+            user_id=session.get("user_id"),
+            action="logout",
+            status_code=200,
+            metadata={"login": session.get("login")},
+        )
     resp = JSONResponse({"ok": True})
     resp.delete_cookie(SESSION_COOKIE, path="/")
     resp.delete_cookie(OAUTH_STATE_COOKIE, path="/")
@@ -353,7 +577,7 @@ def auth_logout() -> JSONResponse:
 
 @app.get("/api/repos")
 async def list_repos(request: Request) -> Dict[str, Any]:
-    session = _require_session(request)
+    session = await _require_active_session(request)
     async with httpx.AsyncClient(timeout=15.0) as client:
         resp = await client.get(
             f"{_GITHUB_API}/user/repos",
@@ -387,9 +611,9 @@ async def list_repos(request: Request) -> Dict[str, Any]:
 
 @app.get("/api/repos/{owner}/{repo}/memories")
 async def repo_memories(owner: str, repo: str, request: Request) -> Dict[str, Any]:
-    session = _require_session(request)
+    session = await _require_active_session(request)
     owner, repo, space_id = _validate_repo(owner, repo)
-    await _verify_repo_access(session["gh_token"], owner, repo)
+    repo_meta = await _verify_repo_access(session["gh_token"], owner, repo)
     if not _geniffy_configured():
         raise HTTPException(status_code=503, detail="GENIFFY_API_KEY is not configured on the server.")
 
@@ -402,18 +626,29 @@ async def repo_memories(owner: str, repo: str, request: Request) -> Dict[str, An
         raise HTTPException(status_code=502, detail=f"Memory server error: {type(exc).__name__}") from exc
 
     new_audit = memory.get_audit_log()[before:]
+    req_ids = [a.x_request_id for a in new_audit if a.x_request_id]
+    await _sb_upsert_connected_repo(session.get("user_id"), owner, repo, space_id, repo_meta)
+    await _sb_log_audit(
+        user_id=session.get("user_id"),
+        repo_full_name=f"{owner}/{repo}",
+        space_id=space_id,
+        action="list_memories",
+        status_code=200,
+        x_request_ids=req_ids,
+        metadata={"count": len(items)},
+    )
     return {
         "repo": f"{owner}/{repo}",
         "space_id": space_id,
         "memories": items,
-        "x_request_ids": [a.x_request_id for a in new_audit if a.x_request_id],
+        "x_request_ids": req_ids,
         "sla": memory.get_health_summary(),
     }
 
 
 @app.post("/api/repos/{owner}/{repo}/check")
 async def check_repo_diff(owner: str, repo: str, body: CheckDiffRequest, request: Request) -> Dict[str, Any]:
-    session = _require_session(request)
+    session = await _require_active_session(request)
     owner, repo, space_id = _validate_repo(owner, repo)
     repo_meta = await _verify_repo_access(session["gh_token"], owner, repo)
     if not _geniffy_configured():
@@ -459,25 +694,37 @@ async def check_repo_diff(owner: str, repo: str, body: CheckDiffRequest, request
         findings=findings,
     )
     new_audit = memory.get_audit_log()[before:]
+    req_ids = [a.x_request_id for a in new_audit if a.x_request_id]
+    status_label = "warning" if findings else "clean"
+    await _sb_upsert_connected_repo(session.get("user_id"), owner, repo, space_id, repo_meta)
+    await _sb_log_audit(
+        user_id=session.get("user_id"),
+        repo_full_name=f"{owner}/{repo}",
+        space_id=space_id,
+        action="check_diff",
+        status_code=200,
+        x_request_ids=req_ids,
+        metadata={"source": source_label, "status": status_label, "findings_count": len(findings)},
+    )
     return {
         "repo": f"{owner}/{repo}",
         "space_id": space_id,
         "source": source_label,
-        "status": "warning" if findings else "clean",
+        "status": status_label,
         "touched_files": touched[:20],
         "findings": findings,
         "wrapped_memory": wrapped,
         "markdown": markdown,
-        "x_request_ids": [a.x_request_id for a in new_audit if a.x_request_id],
+        "x_request_ids": req_ids,
         "sla": memory.get_health_summary(),
     }
 
 
 @app.post("/api/repos/{owner}/{repo}/notes")
 async def save_repo_note(owner: str, repo: str, body: SaveNoteRequest, request: Request) -> Dict[str, Any]:
-    session = _require_session(request)
+    session = await _require_active_session(request)
     owner, repo, space_id = _validate_repo(owner, repo)
-    await _verify_repo_access(session["gh_token"], owner, repo)
+    repo_meta = await _verify_repo_access(session["gh_token"], owner, repo)
     if not _geniffy_configured():
         raise HTTPException(status_code=503, detail="GENIFFY_API_KEY is not configured on the server.")
 
@@ -515,11 +762,22 @@ async def save_repo_note(owner: str, repo: str, body: SaveNoteRequest, request: 
         raise HTTPException(status_code=502, detail=f"Memory write failed: {type(exc).__name__}") from exc
 
     new_audit = memory.get_audit_log()[before:]
+    req_ids = [a.x_request_id for a in new_audit if a.x_request_id]
+    await _sb_upsert_connected_repo(session.get("user_id"), owner, repo, space_id, repo_meta)
+    await _sb_log_audit(
+        user_id=session.get("user_id"),
+        repo_full_name=f"{owner}/{repo}",
+        space_id=space_id,
+        action="save_note",
+        status_code=200,
+        x_request_ids=req_ids,
+        metadata={"kind": kind, "redacted_secrets": saved.get("redacted_secrets", [])},
+    )
     return {
         "repo": f"{owner}/{repo}",
         "space_id": space_id,
         "saved": saved,
-        "x_request_ids": [a.x_request_id for a in new_audit if a.x_request_id],
+        "x_request_ids": req_ids,
     }
 
 
@@ -531,9 +789,9 @@ async def invalidate_repo_memory(
     body: InvalidateMemoryRequest,
     request: Request,
 ) -> Dict[str, Any]:
-    session = _require_session(request)
+    session = await _require_active_session(request)
     owner, repo, space_id = _validate_repo(owner, repo)
-    await _verify_repo_access(session["gh_token"], owner, repo)
+    repo_meta = await _verify_repo_access(session["gh_token"], owner, repo)
     if not _geniffy_configured():
         raise HTTPException(status_code=503, detail="GENIFFY_API_KEY is not configured on the server.")
 
@@ -550,10 +808,21 @@ async def invalidate_repo_memory(
         raise HTTPException(status_code=502, detail=f"Invalidation failed: {type(exc).__name__}") from exc
 
     new_audit = memory.get_audit_log()[before:]
+    req_ids = [a.x_request_id for a in new_audit if a.x_request_id]
+    await _sb_upsert_connected_repo(session.get("user_id"), owner, repo, space_id, repo_meta)
+    await _sb_log_audit(
+        user_id=session.get("user_id"),
+        repo_full_name=f"{owner}/{repo}",
+        space_id=space_id,
+        action="invalidate_memory",
+        status_code=200,
+        x_request_ids=req_ids,
+        metadata={"memory_id": memory_id, "redacted_secrets": res.get("redacted_secrets", [])},
+    )
     return {
         "repo": f"{owner}/{repo}",
         "space_id": space_id,
         "memory_id": memory_id,
         "redacted_secrets": res.get("redacted_secrets", []),
-        "x_request_ids": [a.x_request_id for a in new_audit if a.x_request_id],
+        "x_request_ids": req_ids,
     }

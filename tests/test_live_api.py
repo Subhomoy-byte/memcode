@@ -223,6 +223,51 @@ def test_connect_repo_lists_repos_and_memories_without_leaking_secrets(monkeypat
         memory.clear_audit_log()
 
 
+def test_supabase_persistence_and_session_revocation(monkeypatch: pytest.MonkeyPatch) -> None:
+    _set_server_env(monkeypatch)
+    monkeypatch.setenv("SUPABASE_URL", "https://example.supabase.co")
+    monkeypatch.setenv("SUPABASE_SERVICE_ROLE_KEY", "sb_secret_test_only")
+
+    recorded = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        recorded.append((request.method, request.url.path, request.headers.get("authorization", "")))
+        if request.url.path == "/rest/v1/users" and request.method == "POST":
+            body = json.loads(request.content.decode("utf-8"))
+            assert body["github_id"] == 42
+            assert body["login"] == "alice"
+            assert "gh_token" not in body
+            return httpx.Response(201, json=[{"id": "11111111-1111-1111-1111-111111111111"}])
+        if request.url.path == "/rest/v1/api_sessions" and request.method == "GET":
+            return httpx.Response(200, json=[{"revoked_at": "2026-12-18T23:00:00Z"}])
+        return httpx.Response(201, text="")
+
+    orig_async_client = httpx.AsyncClient
+    mock_transport = httpx.MockTransport(handler)
+
+    def fake_async_client(*args, **kwargs):
+        kwargs["transport"] = mock_transport
+        return orig_async_client(*args, **kwargs)
+
+    cookie = live_api._seal_session({  # noqa: SLF001
+        "login": "alice",
+        "gh_token": "tok_123",
+        "user_id": "11111111-1111-1111-1111-111111111111",
+        "jti": "jti_revoked_1",
+    })
+    with patch.object(live_api.httpx, "AsyncClient", side_effect=fake_async_client):
+        client = TestClient(live_api.app)
+        status_body = client.get("/api/status").json()
+        assert status_body["supabase_configured"] is True
+        assert "sb_secret_test_only" not in json.dumps(status_body)
+
+        client.cookies.set(live_api.SESSION_COOKIE, cookie)
+        resp = client.get("/api/repos")
+        assert resp.status_code == 401
+
+    assert any(path == "/rest/v1/api_sessions" and method == "GET" for method, path, _ in recorded)
+
+
 def test_check_endpoint_calls_real_memory_recall_and_flags_dead_end(monkeypatch: pytest.MonkeyPatch) -> None:
     _set_server_env(monkeypatch)
     cookie = live_api._seal_session({"login": "alice", "gh_token": "tok_123"})  # noqa: SLF001
