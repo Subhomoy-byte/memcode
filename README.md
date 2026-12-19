@@ -73,10 +73,11 @@ flowchart LR
     G2["Regex + Shannon Entropy + .env Scrubber"]
     G3["Strict int exit_code == 0 Proof-Gate"]
     G4["Rate Limiter + Request/Response Latency Hooks"]
+    G1 --> G2 --> G3 --> G4
   end
 
-  M --> G
-  G --> S["Geniffy Space (team_relaymemory)"]
+  M --> G1
+  G4 --> S["Geniffy Space (team_relaymemory)"]
   M --> LOG["logs/relaymemory_audit.jsonl (rotating, metadata-only)"]
   M --> MET["metrics/ (baseline.json, agent_a.json)"]
 
@@ -102,21 +103,21 @@ sequenceDiagram
 
   A->>M: recall(cue)
   M->>G: POST /v1/briefing (normalized, scrubbed)
-  G-->>A: Empty <memory> notes
-  A->>A: dead_end_1 & dead_end_2 fail (pytest exit 1)
+  G-->>A: Empty memory notes
+  A->>A: dead_end_1 and dead_end_2 fail (pytest exit 1)
   A->>M: remember(dead_end_1, dead_end_2)
   A->>M: remember_verified_fix(working_v1, pytest exit 0)
-  M->>G: POST /v1/memories + sources.wait()
+  M->>G: POST /v1/memories and sources.wait()
   A->>M: remember(handoff: done / next / broken)
 
-  H->>G: Approve skill (Skills -> Review)
+  H->>G: Approve skill (Skills / Review)
 
   B->>M: recall(cue)
-  M-->>B: <memory> dead ends + verified working_v1
+  M-->>B: Wrapped memory notes (dead ends + working_v1)
   B->>B: Skips dead ends, pytest passes on step 1
 
   Note over C,G: MEMCODE_CANONICAL_MODE=v2 breaks working_v1
-  C->>M: correct(memory_id, "STALE: working_v1 invalid on v2")
+  C->>M: correct(memory_id, STALE working_v1 invalid on v2)
   M->>G: Mark working_v1 invalidated
   C->>M: remember_verified_fix(working_v2, pytest exit 0)
 ```
@@ -127,10 +128,10 @@ sequenceDiagram
 stateDiagram-v2
   [*] --> Proposed: Agent A logs attempt
   Proposed --> PendingReview: Human approval gate
-  PendingReview --> Verified: "pytest exits int 0 + commit hash"
-  Verified --> Active: "Served inside <memory> tags"
-  Active --> Invalidated: "Config drift -> memory.correct()"
-  Invalidated --> Proposed: "Replacement fix verified"
+  PendingReview --> Verified: pytest exits int 0 with commit hash
+  Verified --> Active: Served inside memory tags
+  Active --> Invalidated: Config drift triggers correct call
+  Invalidated --> Proposed: Replacement fix verified
 ```
 
 ---
