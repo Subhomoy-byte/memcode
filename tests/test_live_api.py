@@ -518,3 +518,149 @@ def test_password_signup_rolls_back_user_on_credential_failure(monkeypatch: pyte
         resp = client.post("/api/auth/signup", json={"username": "orphan_test", "password": "SafePassword!42"})
     assert resp.status_code == 502
     assert deleted_ids == ["eq.33333333-3333-3333-3333-333333333333"]
+
+
+def test_parse_github_repo_ref_valid_and_rejected() -> None:
+    assert live_api._parse_github_repo_ref("octocat/hello-world")[:2] == ("octocat", "hello-world")  # noqa: SLF001
+    assert live_api._parse_github_repo_ref("https://github.com/octocat/hello-world.git")[:2] == ("octocat", "hello-world")  # noqa: SLF001
+    assert live_api._parse_github_repo_ref("http://www.github.com/octocat/hello.world/")[:2] == ("octocat", "hello.world")  # noqa: SLF001
+    assert live_api._parse_github_repo_ref("git@github.com:octocat/hello-world.git")[:2] == ("octocat", "hello-world")  # noqa: SLF001
+
+    for bad in (
+        "",
+        "https://evil.example.com/octocat/hello-world",
+        "https://github.com/octocat/hello-world?token=abc",
+        "https://github.com/octocat/hello-world/tree/main",
+        "octocat/../secret",
+        "not-a-repo",
+    ):
+        with pytest.raises(fastapi.HTTPException) as exc_info:
+            live_api._parse_github_repo_ref(bad)  # noqa: SLF001
+        assert exc_info.value.status_code == 400
+
+
+def test_import_repo_and_export_memory_formats(monkeypatch: pytest.MonkeyPatch) -> None:
+    _set_server_env(monkeypatch)
+    client = TestClient(live_api.app)
+
+    # Unauthenticated requests fail cleanly
+    assert client.post("/api/repos/import", json={"url": "octocat/hello-world"}).status_code == 401
+    assert client.get("/api/repos/octocat/hello-world/export").status_code == 401
+
+    # Password-only session without GitHub token gets 403
+    pw_cookie = live_api._seal_session({  # noqa: SLF001
+        "login": "pwuser",
+        "user_id": "u1",
+        "jti": "j1",
+        "auth_provider": "password",
+    })
+    client.cookies.set(live_api.SESSION_COOKIE, pw_cookie)
+    assert client.post("/api/repos/import", json={"url": "octocat/hello-world"}).status_code == 403
+
+    # GitHub-authenticated session imports repo and exports memory safely
+    gh_cookie = live_api._seal_session({"login": "alice", "gh_token": "gho_super_secret_token_999"})  # noqa: SLF001
+    client.cookies.set(live_api.SESSION_COOKIE, gh_cookie)
+
+    def gh_handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.lower() == "/repos/octocat/hello-world":
+            return httpx.Response(
+                200,
+                json={
+                    "id": 1296269,
+                    "full_name": "octocat/Hello-World",
+                    "private": False,
+                    "default_branch": "main",
+                    "updated_at": "2026-12-19T00:00:00Z",
+                    "html_url": "https://github.com/octocat/Hello-World",
+                },
+            )
+        return httpx.Response(404, json={"message": "Not Found"})
+
+    def geniffy_handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/v1/memories":
+            return httpx.Response(
+                200,
+                headers={"X-Request-ID": "req_export_1"},
+                json={
+                    "memories": [
+                        {
+                            "id": 42,
+                            "text": "[DEAD END] Do not pass Bearer sk_live_1234567890abcdef123456 in URL",
+                            "status": "current",
+                            "source": {"labels": {"kind": "dead_end"}},
+                        }
+                    ]
+                },
+            )
+        return httpx.Response(404, json={"error": {"message": "not found"}})
+
+    orig_async_client = httpx.AsyncClient
+    mock_transport = httpx.MockTransport(gh_handler)
+
+    def fake_async_client(*args, **kwargs):
+        kwargs["transport"] = mock_transport
+        return orig_async_client(*args, **kwargs)
+
+    mock_geniffy_http = httpx.Client(
+        transport=httpx.MockTransport(geniffy_handler),
+        event_hooks={"request": [memory._record_request_start], "response": [memory._record_response_audit]},  # noqa: SLF001
+    )
+    memory.clear_audit_log()
+    memory.set_test_http_client(mock_geniffy_http)
+    try:
+        with patch.object(live_api.httpx, "AsyncClient", side_effect=fake_async_client):
+            bad_import = client.post("/api/repos/import", json={"url": "https://evil.example/a/b"})
+            assert bad_import.status_code == 400
+
+            imp = client.post("/api/repos/import", json={"url": "https://github.com/octocat/hello-world.git"})
+            assert imp.status_code == 200
+            repo_obj = imp.json()["repo"]
+            assert repo_obj["full_name"] == "octocat/Hello-World"
+            assert repo_obj["space_id"] == live_api._validate_repo("octocat", "Hello-World")[2]  # noqa: SLF001
+
+            bad_fmt = client.get("/api/repos/octocat/Hello-World/export?format=xml")
+            assert bad_fmt.status_code == 400
+
+            exp_prompt = client.get("/api/repos/octocat/Hello-World/export?format=prompt")
+            assert exp_prompt.status_code == 200
+            p_body = exp_prompt.json()
+            assert p_body["count"] == 1
+            assert "<memory>" in p_body["content"]
+            assert "sk_live_1234567890abcdef123456" not in p_body["content"]
+            assert "gho_super_secret_token_999" not in json.dumps(p_body)
+            assert "gnf_test_server_secret_123456" not in json.dumps(p_body)
+
+            exp_md = client.get("/api/repos/octocat/Hello-World/export?format=markdown")
+            assert exp_md.status_code == 200
+            assert exp_md.json()["filename"].endswith("-MEMORY.md")
+            assert "# RelayMemory Export" in exp_md.json()["content"]
+
+            exp_json = client.get("/api/repos/octocat/Hello-World/export?format=json")
+            assert exp_json.status_code == 200
+            j_body = exp_json.json()
+            assert j_body["bundle"]["schema"] == "relaymemory.export.v1"
+            assert j_body["bundle"]["repo"] == "octocat/Hello-World"
+            assert len(j_body["bundle"]["memories"]) == 1
+            assert "req_export_1" in j_body["x_request_ids"]
+    finally:
+        memory.set_test_http_client(None)
+        memory.clear_audit_log()
+
+
+def test_dashboard_includes_import_git_and_connect_agents_controls() -> None:
+    client = TestClient(live_api.app)
+    html = client.get("/").text
+    for marker in (
+        "ws-import-input",
+        "data-ws-import-repo",
+        'data-ws-tab="agents"',
+        "Connect Coding Agents",
+        "data-ws-copy-agent",
+        "data-ws-dl-agent",
+        "data-ws-copy-export",
+        "data-ws-dl-export",
+        "data-ws-save-handoff",
+        'id="how-geniffy"',
+        "How Geniffy works inside RelayMemory",
+    ):
+        assert marker in html
