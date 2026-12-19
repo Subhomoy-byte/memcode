@@ -3491,6 +3491,7 @@
         "break-even", "lifecycle", "audit", "rbac", "top"
       ]);
       let autoRefreshTimer = null;
+      let exportReqSeq = 0;
 
       const state = {
         view: "landing",
@@ -4885,6 +4886,7 @@
           refreshWorkspace();
           return null;
         }
+        const reqSeq = ++exportReqSeq;
         const fmt = fmtOverride || state.exportFormat || "prompt";
         state.exportFormat = fmt;
         const [owner, repo] = state.selectedRepo.split("/", 2);
@@ -4897,9 +4899,11 @@
           });
           const body = await parseJsonSafe(res);
           if (!res.ok) throw new Error(body.detail || `HTTP ${res.status}`);
+          if (reqSeq !== exportReqSeq) return null;
           state.exportData = body;
           return body;
         } catch (err) {
+          if (reqSeq !== exportReqSeq) return null;
           pushWarning({
             id: "ws-export-err",
             level: "error",
@@ -4910,8 +4914,10 @@
           }, true);
           return null;
         } finally {
-          state.exportBusy = false;
-          refreshWorkspace();
+          if (reqSeq === exportReqSeq) {
+            state.exportBusy = false;
+            refreshWorkspace();
+          }
         }
       }
 
@@ -5137,7 +5143,7 @@
                   ${state.repoMemories.length ? state.repoMemories.map((m) => `
                     <div class="ws-mem-item">
                       <div class="ws-row">
-                        ${chipMarkup(m.kind || "MEMORY", "active")}
+                        ${chipMarkup(((m.labels && m.labels.kind) || m.kind || "MEMORY").toUpperCase(), "active")}
                         <button type="button" class="btn-square btn-square-sm btn-square-ghost" data-ws-invalidate="${esc(m.id)}" ${state.wsBusy ? "disabled" : ""}>Mark stale</button>
                       </div>
                       <p class="helper-line mono" style="color:#ededed;font-size:12px;">${esc(m.text || "")}</p>
@@ -5949,7 +5955,8 @@
           const expReady = state.exportData && state.exportData.repo === state.selectedRepo && state.exportData.format === state.exportFormat;
           const payload = expReady ? state.exportData : await loadMemoryExport(state.exportFormat);
           if (payload && payload.content) {
-            copyText(String(payload.content), copyExpBtn, "Copy for agent");
+            const liveBtn = appEl.querySelector("[data-ws-copy-export]") || copyExpBtn;
+            copyText(String(payload.content), liveBtn, "Copy for agent");
           }
           return;
         }
@@ -6376,6 +6383,14 @@
           if (state.wsTab === "agents" && state.selectedRepo) await loadMemoryExport(state.exportFormat);
         } else if (e.target.id === "ws-note-kind") {
           state.noteKind = e.target.value;
+        }
+      });
+
+      appEl.addEventListener("keydown", (e) => {
+        if (e.target && e.target.id === "ws-import-input" && e.key === "Enter") {
+          e.preventDefault();
+          const btn = appEl.querySelector("[data-ws-import-repo]");
+          if (btn && !btn.disabled) btn.click();
         }
       });
 

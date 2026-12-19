@@ -407,7 +407,13 @@ def _require_session(request: Request) -> Dict[str, Any]:
 
 
 def _validate_repo(owner: str, repo: str) -> Tuple[str, str, str]:
-    if not (_REPO_SEGMENT_RE.match(owner) and _REPO_SEGMENT_RE.match(repo)) or ".." in owner or ".." in repo:
+    if (
+        not (_REPO_SEGMENT_RE.match(owner) and _REPO_SEGMENT_RE.match(repo))
+        or owner in (".", "..")
+        or repo in (".", "..")
+        or ".." in owner
+        or ".." in repo
+    ):
         raise HTTPException(status_code=400, detail="Invalid repository name.")
     full_name = f"{owner}/{repo}".lower()
     digest = hashlib.sha256(full_name.encode("utf-8")).hexdigest()[:8]
@@ -461,19 +467,23 @@ def _format_memory_export(
         if not raw_text:
             continue
         scrubbed, _ = memory.scrub_secrets(raw_text)
-        src = item.get("source") if isinstance(item.get("source"), dict) else {}
-        labels = src.get("labels") if isinstance(src.get("labels"), dict) else {}
-        kind = str(labels.get("kind") or item.get("kind") or "memory")
+        # Prevent untrusted memory content from breaking out of <memory> tags.
+        safe_text = re.sub(r"</?\s*memory\s*>", lambda m: m.group(0).replace("<", "&lt;").replace(">", "&gt;"), scrubbed, flags=re.IGNORECASE)
+        raw_labels = item.get("labels")
+        if not isinstance(raw_labels, dict):
+            src = item.get("source") if isinstance(item.get("source"), dict) else {}
+            raw_labels = src.get("labels") if isinstance(src.get("labels"), dict) else {}
+        kind = str(raw_labels.get("kind") or item.get("kind") or "memory")
         status = str(item.get("status") or "current")
         entry = {
             "id": item.get("id"),
             "kind": kind,
             "status": status,
-            "text": scrubbed,
+            "text": safe_text,
         }
         cleaned.append(entry)
-        tag = f"[{kind.upper()}]" if kind and not scrubbed.upper().startswith("[") else ""
-        lines.append(f"- {tag + ' ' if tag else ''}{scrubbed}")
+        tag = f"[{kind.upper()}]" if kind and not safe_text.upper().startswith("[") else ""
+        lines.append(f"- {tag + ' ' if tag else ''}{safe_text}")
 
     body_text = "\n".join(lines) if lines else "- (No saved memories for this repository yet.)"
     wrapped = memory.wrap_memory_context(body_text)
