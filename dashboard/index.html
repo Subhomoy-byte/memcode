@@ -165,7 +165,92 @@
       text-decoration: none;
       cursor: pointer;
       white-space: nowrap;
-      transition: background 150ms var(--ease), color 150ms var(--ease), border-color 150ms var(--ease), opacity 150ms var(--ease);
+      position: relative;
+      overflow: hidden;
+      isolation: isolate;
+      transition: background 180ms var(--ease), color 180ms var(--ease), border-color 180ms var(--ease), opacity 180ms var(--ease);
+    }
+
+    .btn-square > * {
+      position: relative;
+      z-index: 1;
+    }
+
+    .btn-square::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      z-index: 0;
+      pointer-events: none;
+      opacity: 0;
+      background: radial-gradient(120px circle at var(--mx, 50%) var(--my, 50%), rgba(82, 168, 255, 0.28), transparent 68%);
+      transition: opacity 240ms var(--ease);
+    }
+
+    .btn-square::after {
+      content: "";
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      height: 2px;
+      z-index: 2;
+      pointer-events: none;
+      background: var(--blue);
+      transform: scaleX(0);
+      transform-origin: left center;
+      transition: transform 280ms var(--ease);
+    }
+
+    .btn-square svg {
+      transition: transform 240ms var(--ease);
+    }
+
+    .btn-square:hover::before {
+      opacity: 1;
+    }
+
+    .btn-square:hover::after {
+      transform: scaleX(1);
+    }
+
+    .btn-square:hover svg {
+      transform: translate(2.5px, -2.5px);
+    }
+
+    .btn-square:disabled::before,
+    .btn-square:disabled::after {
+      display: none;
+    }
+
+    .btn-square:disabled:hover svg {
+      transform: none;
+    }
+
+    /* Slide-in blur entrance on primary hero / header / auth / closing CTAs */
+    .hero-actions .btn-square,
+    .header-desktop-cta,
+    .cta-panel .btn-square,
+    .signin-card .btn-square-lg {
+      animation: ctaSlideBlur 620ms var(--ease) both;
+    }
+
+    .hero-actions .btn-square:nth-child(2),
+    .cta-panel .btn-square:nth-child(2) {
+      animation-delay: 80ms;
+    }
+
+    @keyframes ctaSlideBlur {
+      from {
+        opacity: 0;
+        transform: translateY(10px);
+        filter: blur(6px);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0);
+        filter: blur(0);
+      }
     }
 
     .btn-square:hover {
@@ -195,6 +280,10 @@
       border-color: var(--ring);
     }
 
+    .btn-square-ghost::before {
+      background: radial-gradient(140px circle at var(--mx, 50%) var(--my, 50%), rgba(82, 168, 255, 0.24), transparent 70%);
+    }
+
     .btn-square-ghost:hover {
       background: var(--bg-hover);
       border-color: var(--ring-strong);
@@ -206,6 +295,11 @@
       background: var(--ink);
       color: var(--bg-elevated);
       border-color: var(--ink);
+    }
+
+    .btn-square-ghost[aria-pressed="true"]::after,
+    .btn-square-ghost[aria-selected="true"]::after {
+      background: var(--blue);
     }
 
     .btn-square-ghost.is-copied {
@@ -1554,6 +1648,242 @@
       scroll-margin-top: 88px;
     }
 
+    #audit.sheet {
+      overflow: visible;
+    }
+
+    /* InteractiveFolder — scoped ONLY to the Export CSV toggle control */
+    .csv-folder-wrap {
+      display: inline-flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 6px;
+      position: relative;
+      z-index: 6;
+      margin-left: 34px;
+      margin-right: 20px;
+    }
+
+    .csv-folder-stage {
+      position: relative;
+      width: 66px;
+      height: 54px;
+      display: flex;
+      align-items: flex-end;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .csv-folder-btn {
+      appearance: none;
+      border: 0;
+      padding: 0;
+      background: transparent;
+      cursor: pointer;
+      position: relative;
+      z-index: 5;
+      transform: translateZ(0);
+      width: 62px;
+      height: 46px;
+      display: block;
+      user-select: none;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    .csv-folder-back {
+      display: block;
+      position: relative;
+      width: 62px;
+      height: 46px;
+      background: #4287cf;
+      border-radius: 0 7px 7px 7px;
+      box-shadow: 0 4px 12px -2px rgba(0, 0, 0, 0.45);
+      transition: box-shadow 260ms var(--ease);
+    }
+
+    .csv-folder-stage.is-open .csv-folder-back {
+      box-shadow: 0 10px 26px -4px rgba(82, 168, 255, 0.28);
+    }
+
+    .csv-folder-tab {
+      display: block;
+      position: absolute;
+      bottom: 100%;
+      left: 0;
+      width: 22px;
+      height: 7px;
+      background: #4287cf;
+      border-radius: 4px 4px 0 0;
+    }
+
+    .csv-paper {
+      position: absolute;
+      left: 50%;
+      bottom: 4px;
+      border-radius: 4px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 3px;
+      color: #121212;
+      box-shadow: 0 3px 10px rgba(0, 0, 0, 0.28);
+      border: 1px solid rgba(0, 0, 0, 0.08);
+      transform: translate(-50%, 6%) rotate(0deg) scale(0.84);
+      transform-origin: center bottom;
+      transition: transform 420ms cubic-bezier(0.34, 1.56, 0.64, 1), opacity 220ms var(--ease), box-shadow 200ms var(--ease);
+      pointer-events: none;
+      opacity: 0;
+      z-index: 1;
+      font-family: var(--font-mono);
+      font-size: 9px;
+      font-weight: 600;
+      line-height: 1;
+      will-change: transform, opacity;
+    }
+
+    .csv-paper.p0 {
+      width: 44px;
+      height: 36px;
+      background: #e6e6e6;
+    }
+
+    .csv-paper.p1 {
+      width: 48px;
+      height: 38px;
+      background: #f2f2f2;
+    }
+
+    .csv-paper.p2 {
+      width: 54px;
+      height: 44px;
+      background: #ffffff;
+      border: 1px solid rgba(82, 168, 255, 0.45);
+      appearance: none;
+      padding: 4px;
+      cursor: pointer;
+    }
+
+    .csv-paper-lines {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      width: 72%;
+      opacity: 0.35;
+    }
+
+    .csv-paper-lines span {
+      display: block;
+      height: 2px;
+      background: #121212;
+      border-radius: 99px;
+    }
+
+    .csv-folder-stage.is-open .csv-paper {
+      pointer-events: auto;
+      opacity: 1;
+      z-index: 3;
+    }
+
+    .csv-folder-stage.is-open .csv-paper.p0 {
+      transform: translate(calc(-118% + var(--dx, 0px)), calc(-78% + var(--dy, 0px))) rotate(-15deg) scale(var(--ps, 1));
+    }
+
+    .csv-folder-stage.is-open .csv-paper.p1 {
+      transform: translate(calc(18% + var(--dx, 0px)), calc(-78% + var(--dy, 0px))) rotate(15deg) scale(var(--ps, 1));
+    }
+
+    .csv-folder-stage.is-open .csv-paper.p2 {
+      transform: translate(calc(-50% + var(--dx, 0px)), calc(-104% + var(--dy, 0px))) rotate(4deg) scale(var(--ps, 1));
+    }
+
+    .csv-folder-stage.is-open .csv-paper.p2:hover {
+      box-shadow: 0 8px 20px rgba(82, 168, 255, 0.35);
+      border-color: #52a8ff;
+      z-index: 5;
+    }
+
+    .csv-folder-stage.is-open .csv-folder-back {
+      background: #4287cf;
+    }
+
+    .csv-folder-stage.is-open .csv-folder-btn {
+      z-index: 1;
+    }
+
+    .csv-folder-stage.is-open .csv-folder-flap {
+      z-index: 6;
+    }
+
+    .csv-folder-stage.is-open .csv-folder-btn {
+      pointer-events: auto;
+    }
+
+    .csv-folder-flap {
+      display: block;
+      position: absolute;
+      inset: 0;
+      z-index: 4;
+      background: #52a8ff;
+      border-radius: 4px 7px 7px 7px;
+      transform-origin: bottom center;
+      transition: transform 360ms cubic-bezier(0.34, 1.56, 0.64, 1);
+      pointer-events: none;
+    }
+
+    .csv-folder-flap.is-left {
+      clip-path: polygon(0 0, 50% 0, 50% 100%, 0 100%);
+    }
+
+    .csv-folder-flap.is-right {
+      clip-path: polygon(50% 0, 100% 0, 100% 100%, 50% 100%);
+    }
+
+    .csv-folder-stage.is-open .csv-folder-flap.is-left {
+      transform: skewX(15deg) scaleY(0.6) translateY(3px);
+    }
+
+    .csv-folder-stage.is-open .csv-folder-flap.is-right {
+      transform: skewX(-15deg) scaleY(0.6) translateY(3px);
+    }
+
+    .csv-folder-label {
+      position: absolute;
+      top: 52%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      z-index: 5;
+      font-family: var(--font-mono);
+      font-size: 10px;
+      font-weight: 600;
+      letter-spacing: 0.08em;
+      color: #050505;
+      pointer-events: none;
+      transition: opacity 160ms var(--ease);
+    }
+
+    .csv-folder-stage.is-open .csv-folder-label {
+      opacity: 0;
+    }
+
+    .csv-folder-caption {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 1px;
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: var(--ink-muted);
+      text-align: center;
+      white-space: nowrap;
+    }
+
+    .csv-folder-caption strong {
+      color: var(--ink-bright);
+      font-weight: 500;
+      font-size: 11px;
+    }
+
     .sheet-head {
       padding: 22px 24px;
       border-bottom: 1px solid var(--ring-faint);
@@ -2573,7 +2903,7 @@
     }
 
     @media (prefers-reduced-motion: reduce) {
-      .chart-bar, .chart-line, .chart-area, .live-dot, .aurora-head, .aurora-halo, .aurora-blob, .aurora-shadow { animation: none !important; }
+      .chart-bar, .chart-line, .chart-area, .live-dot, .aurora-head, .aurora-halo, .aurora-blob, .aurora-shadow, .hero-actions .btn-square, .header-desktop-cta, .cta-panel .btn-square, .signin-card .btn-square-lg { animation: none !important; }
       * { transition-duration: 0ms !important; scroll-behavior: auto !important; }
     }
   </style>
@@ -4913,9 +5243,39 @@
                 <h2 class="sheet-title" id="h-audit">Activity &amp; Safety Log</h2>
                 <p class="sheet-desc">Every recorded memory API response with X-Request-ID provenance and zero secret leaks.</p>
               </div>
-              <div class="btn-row">
+              <div class="btn-row" style="align-items:center;gap:14px;">
                 ${chipMarkup(clean ? "0 LEAKS" : "REDACTED", clean ? "pass" : "warn")}
-                <button type="button" class="btn-square btn-square-sm btn-square-ghost" data-export-csv>Export CSV</button>
+                <div class="csv-folder-wrap">
+                  <div class="csv-folder-stage" id="csv-folder-stage">
+                    <div class="csv-paper p0" data-csv-paper aria-hidden="true">
+                      <div class="csv-paper-lines">
+                        <span style="width:90%"></span>
+                        <span style="width:65%"></span>
+                        <span style="width:80%"></span>
+                      </div>
+                    </div>
+                    <div class="csv-paper p1" data-csv-paper aria-hidden="true">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#2c8a47" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+                      <span style="font-size:7px;color:#2c8a47;">CLEAN</span>
+                    </div>
+                    <button type="button" class="csv-paper p2" data-csv-paper data-export-csv title="Download relaymemory-activity-log.csv" aria-label="Download activity log CSV">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#121212" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>
+                      <span style="font-size:8px;letter-spacing:0.06em;">.CSV</span>
+                    </button>
+                    <button type="button" class="csv-folder-btn" data-csv-folder-toggle aria-expanded="false" aria-label="Toggle Export CSV folder">
+                      <span class="csv-folder-back">
+                        <span class="csv-folder-tab"></span>
+                        <span class="csv-folder-flap is-left"></span>
+                        <span class="csv-folder-flap is-right"></span>
+                        <span class="csv-folder-label">CSV</span>
+                      </span>
+                    </button>
+                  </div>
+                  <div class="csv-folder-caption">
+                    <strong>Export CSV</strong>
+                    <span id="csv-folder-status">Click folder</span>
+                  </div>
+                </div>
               </div>
             </div>
             <div class="toolbar">
@@ -5422,6 +5782,24 @@
           if (tbody) tbody.innerHTML = auditRowsMarkup();
           return;
         }
+        if (e.target.closest("[data-csv-folder-toggle]")) {
+          const stage = document.getElementById("csv-folder-stage");
+          const btn = e.target.closest("[data-csv-folder-toggle]");
+          const status = document.getElementById("csv-folder-status");
+          if (stage && btn) {
+            const open = stage.classList.toggle("is-open");
+            btn.setAttribute("aria-expanded", String(open));
+            if (status) status.textContent = open ? "Click .CSV" : "Click folder";
+            if (!open) {
+              stage.querySelectorAll("[data-csv-paper]").forEach((p) => {
+                p.style.setProperty("--dx", "0px");
+                p.style.setProperty("--dy", "0px");
+                p.style.setProperty("--ps", "1");
+              });
+            }
+          }
+          return;
+        }
         if (e.target.closest("[data-export-csv]") && state.data) {
           const rows = filteredAuditRows();
           const csv = [
@@ -5438,6 +5816,14 @@
           a.click();
           a.remove();
           URL.revokeObjectURL(url);
+          const status = document.getElementById("csv-folder-status");
+          if (status) {
+            status.textContent = "Downloaded!";
+            setTimeout(() => {
+              const stage = document.getElementById("csv-folder-stage");
+              status.textContent = stage && stage.classList.contains("is-open") ? "Click .CSV" : "Click folder";
+            }, 1500);
+          }
           return;
         }
         const planBtn = e.target.closest("[data-select-plan]");
@@ -5504,6 +5890,27 @@
         const series = buildChartSeries();
         const readout = document.getElementById("chart-readout-text");
         if (readout && series[idx]) readout.textContent = series[idx].detail;
+      });
+
+      appEl.addEventListener("mousemove", (e) => {
+        const paper = e.target.closest("[data-csv-paper]");
+        if (!paper) return;
+        const stage = document.getElementById("csv-folder-stage");
+        if (!stage || !stage.classList.contains("is-open")) return;
+        const rect = paper.getBoundingClientRect();
+        const dx = (e.clientX - (rect.left + rect.width / 2)) * 0.22;
+        const dy = (e.clientY - (rect.top + rect.height / 2)) * 0.22;
+        paper.style.setProperty("--dx", `${dx.toFixed(1)}px`);
+        paper.style.setProperty("--dy", `${dy.toFixed(1)}px`);
+        paper.style.setProperty("--ps", "1.1");
+      });
+
+      appEl.addEventListener("mouseout", (e) => {
+        const paper = e.target.closest("[data-csv-paper]");
+        if (!paper) return;
+        paper.style.setProperty("--dx", "0px");
+        paper.style.setProperty("--dy", "0px");
+        paper.style.setProperty("--ps", "1");
       });
 
       appEl.addEventListener("focusin", (e) => {
@@ -5718,6 +6125,21 @@ python -m http.server 8000 -d dashboard</pre>
           targetY = 0;
           wake();
         });
+      })();
+
+      // Dynamic mouse-move radial glow tracking for all .btn-square buttons.
+      (function wireButtonGlow() {
+        if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+        document.addEventListener("pointermove", (ev) => {
+          const btn = ev.target && ev.target.closest ? ev.target.closest(".btn-square") : null;
+          if (!btn) return;
+          const rect = btn.getBoundingClientRect();
+          if (!rect.width || !rect.height) return;
+          const mx = ((ev.clientX - rect.left) / rect.width) * 100;
+          const my = ((ev.clientY - rect.top) / rect.height) * 100;
+          btn.style.setProperty("--mx", `${mx.toFixed(1)}%`);
+          btn.style.setProperty("--my", `${my.toFixed(1)}%`);
+        }, { passive: true });
       })();
     })();
   </script>
