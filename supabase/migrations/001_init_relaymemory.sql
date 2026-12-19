@@ -1,4 +1,4 @@
--- RelayMemory SaaS schema (Supabase project: relaymemory)
+-- MEMcode SaaS schema (Supabase project: relaymemory)
 -- Stores users, connected repositories, revocable API sessions, and durable audit events.
 -- No secrets, OAuth tokens, or GENIFFY_API_KEY values are stored in the database.
 

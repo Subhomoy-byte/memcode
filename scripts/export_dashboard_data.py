@@ -606,7 +606,7 @@ def build_dashboard_payload(
         "schema_version": "1.0",
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "project": "memcode",
-        "product": "RelayMemory",
+        "product": "MEMcode",
         "team_id": _scrub_text(team_id, findings_acc),
         "commit_hash": _scrub_text(commit_hash, findings_acc),
         "sources_status": {
@@ -656,7 +656,7 @@ def export_dashboard_data(
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Export sanitized RelayMemory metrics to dashboard/data.json")
+    parser = argparse.ArgumentParser(description="Export sanitized MEMcode metrics to dashboard/data.json")
     parser.add_argument("--metrics-dir", type=Path, default=METRICS_DIR, help="Directory with baseline.json / agent_a.json / memory_on.json")
     parser.add_argument("--output", type=Path, default=DEFAULT_OUTPUT, help="Output JSON path (default: dashboard/data.json)")
     parser.add_argument("--usd-per-1m-tokens", type=float, default=DEFAULT_USD_PER_1M_TOKENS, help="Blended USD per 1M tokens assumption")

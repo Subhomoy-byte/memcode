@@ -1,4 +1,4 @@
-"""Free-tier observability, sanitized backup, retention, and health CLI for RelayMemory.
+"""Free-tier observability, sanitized backup, retention, and health CLI for MEMcode.
 
 Usage:
   python scripts/ops_maintenance.py --snapshot
@@ -269,7 +269,7 @@ def collect_health_report(
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="RelayMemory free-tier ops: backups, retention, and health checks.")
+    parser = argparse.ArgumentParser(description="MEMcode free-tier ops: backups, retention, and health checks.")
     parser.add_argument("--snapshot", action="store_true", help="Create a sanitized backup snapshot in backups/")
     parser.add_argument("--prune", action="store_true", help="Delete snapshots and rotated logs older than --retain-days")
     parser.add_argument("--retain-days", type=int, default=30, help="Retention window in days (default: 30)")

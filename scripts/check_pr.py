@@ -1,4 +1,4 @@
-"""PR & CI Guardrail CLI for RelayMemory (PS-05).
+"""PR & CI Guardrail CLI for MEMcode (PS-05).
 
 Checks a git diff or unified patch file against live Geniffy team memory via
 `memory.recall()` ONLY (never imports `geniffy` directly, zero mock responses).
@@ -237,11 +237,11 @@ def render_markdown_report(
     """Format a PR-comment-ready Markdown guardrail report."""
     lines: List[str] = []
     if findings:
-        lines.append("> **WARNING:** This diff matches prior negative memory recorded in RelayMemory.")
+        lines.append("> **WARNING:** This diff matches prior negative memory recorded in MEMcode.")
         lines.append("")
-        lines.append("### ⚠️ RelayMemory PR Guardrail: Known Dead End / Invalidated Pattern Detected")
+        lines.append("### ⚠️ MEMcode PR Guardrail: Known Dead End / Invalidated Pattern Detected")
     else:
-        lines.append("### ✅ RelayMemory PR Guardrail: Clean")
+        lines.append("### ✅ MEMcode PR Guardrail: Clean")
 
     lines.append("")
     lines.append(f"- **Source:** `{source_label}`")
@@ -283,7 +283,7 @@ def render_markdown_report(
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Check a git diff or patch file against live RelayMemory dead ends and invalidated fixes."
+        description="Check a git diff or patch file against live MEMcode dead ends and invalidated fixes."
     )
     src_group = parser.add_mutually_exclusive_group(required=True)
     src_group.add_argument("--diff", metavar="RANGE", help="Git diff range, e.g. HEAD~1..HEAD")
@@ -309,7 +309,7 @@ def main() -> int:
         return 2
 
     if not diff_text.strip():
-        print("### ✅ RelayMemory PR Guardrail: Clean\n\nEmpty diff — nothing to check against team memory.")
+        print("### ✅ MEMcode PR Guardrail: Clean\n\nEmpty diff — nothing to check against team memory.")
         return 0
 
     touched_files, changed_lines, diff_tokens = parse_diff(diff_text)

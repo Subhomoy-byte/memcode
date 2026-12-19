@@ -2,7 +2,7 @@
   "schema_version": "1.0",
   "generated_at": "2026-12-18T19:10:11.621386+00:00",
   "project": "memcode",
-  "product": "RelayMemory",
+  "product": "MEMcode",
   "team_id": "team_relaymemory",
   "commit_hash": "4d1ce1b",
   "sources_status": {

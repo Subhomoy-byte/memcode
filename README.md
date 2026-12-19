@@ -2,7 +2,7 @@
   <img src="https://www.buildathon.studio1hq.com/brand-kit/readme-banner.jpg" alt="Buildathon 2026 by Studio1" width="100%" />
 </p>
 
-<h1 align="center">MemCode <span style="font-weight:400;">· RelayMemory</span></h1>
+<h1 align="center">MEMcode</h1>
 
 <p align="center">Cross-tool shared memory for coding agents — proof-gated fixes, dead-end avoidance, stale-fix invalidation, PR guardrails, and a live read-only observability dashboard powered by Geniffy.</p>
 
@@ -45,7 +45,7 @@ Coding agents start every session with amnesia. When Agent A hits a bug in one t
 
 ## What we built
 
-**MemCode (RelayMemory)** gives coding agents across tools a shared, verified engineering memory backed by **Geniffy**, plus B2B SaaS prototype extensions running on a **free-tier stack**:
+**MEMcode** gives coding agents across tools a shared, verified engineering memory backed by **Geniffy**, plus B2B SaaS prototype extensions running on a **free-tier stack**:
 
 1. **Dead-End Logging & Proof-Gated Fixes:** Agent A logs failed attempts and may only save a `"working_fix"` once verification (`python -m pytest -q`) exits integer `0` (attaching normalized error signature, portable command string, and git commit hash).
 2. **Human Governance (`Skills → Review`):** Newly learned skills pause for human approval in Geniffy before downstream agents reuse them.

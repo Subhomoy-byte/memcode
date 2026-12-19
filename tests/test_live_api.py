@@ -33,7 +33,7 @@ def test_dashboard_static_routes_served() -> None:
     root = client.get("/")
     assert root.status_code == 200
     assert "text/html" in root.headers["content-type"]
-    assert "RelayMemory" in root.text
+    assert "MEMcode" in root.text
 
     index = client.get("/index.html")
     assert index.status_code == 200
@@ -647,12 +647,12 @@ def test_import_repo_and_export_memory_formats(monkeypatch: pytest.MonkeyPatch) 
             exp_md = client.get("/api/repos/octocat/Hello-World/export?format=markdown")
             assert exp_md.status_code == 200
             assert exp_md.json()["filename"].endswith("-MEMORY.md")
-            assert "# RelayMemory Export" in exp_md.json()["content"]
+            assert "# MEMcode Export" in exp_md.json()["content"]
 
             exp_json = client.get("/api/repos/octocat/Hello-World/export?format=json")
             assert exp_json.status_code == 200
             j_body = exp_json.json()
-            assert j_body["bundle"]["schema"] == "relaymemory.export.v1"
+            assert j_body["bundle"]["schema"] == "memcode.export.v1"
             assert j_body["bundle"]["repo"] == "octocat/Hello-World"
             assert [m["kind"] for m in j_body["bundle"]["memories"]] == ["dead_end", "handoff"]
             assert "req_export_1" in j_body["x_request_ids"]
@@ -675,6 +675,6 @@ def test_dashboard_includes_import_git_and_connect_agents_controls() -> None:
         "data-ws-dl-export",
         "data-ws-save-handoff",
         'id="how-geniffy"',
-        "How Geniffy works inside RelayMemory",
+        "How Geniffy works inside MEMcode",
     ):
         assert marker in html

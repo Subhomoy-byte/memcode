@@ -1,4 +1,4 @@
--- RelayMemory password authentication migration (Supabase project: relaymemory)
+-- MEMcode password authentication migration (Supabase project: relaymemory)
 -- Stores ONLY salted scrypt password hashes in an isolated RLS-locked table.
 -- No plaintext passwords, OAuth tokens, or API keys are ever stored in the database.
 
