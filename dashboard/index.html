@@ -1031,18 +1031,64 @@
       height: 420px;
       background: radial-gradient(50% 50% at 50% 50%, rgba(82, 168, 255, 0.15) 0%, rgba(0, 0, 0, 0) 70%);
       pointer-events: none;
+      z-index: 0;
+    }
+
+    .signin-tubes-canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+      z-index: 0;
+      opacity: 0;
+      transition: opacity 600ms var(--ease);
+      touch-action: none;
+    }
+
+    .signin-shell.is-tubes-ready .signin-tubes-canvas {
+      opacity: 1;
+    }
+
+    .signin-shell.is-tubes-ready .signin-glow {
+      opacity: 0.35;
+    }
+
+    .signin-tubes-hint {
+      position: absolute;
+      bottom: 24px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 2;
+      pointer-events: none;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: rgba(237, 237, 237, 0.56);
+      white-space: nowrap;
+      opacity: 0;
+      transition: opacity 500ms var(--ease);
+      text-shadow: 0 2px 12px rgba(0, 0, 0, 0.9);
+    }
+
+    .signin-shell.is-tubes-ready .signin-tubes-hint {
+      opacity: 1;
     }
 
     .signin-card {
       position: relative;
-      z-index: 1;
+      z-index: 2;
       width: min(460px, 100%);
-      background: var(--bg-card);
+      background: rgba(10, 10, 10, 0.86);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
       border: 1px solid var(--ring);
       padding: 40px 36px;
       display: flex;
       flex-direction: column;
       gap: 24px;
+      pointer-events: auto;
     }
 
     .signin-title {
@@ -2203,6 +2249,7 @@
       .bar-row { grid-template-columns: 80px 1fr 74px; }
       .btn-square-lg { font-size: 16px; padding: 12px 16px; }
       .signin-card { padding: 32px 24px; }
+      .signin-tubes-hint { display: none; }
       .warn-dock { right: 12px; bottom: 12px; }
       #topbar-status .v-chip { display: none; }
     }
@@ -2387,9 +2434,11 @@
       </div>
     </header>
 
-    <main class="signin-shell">
+    <main class="signin-shell" id="signin-shell">
       <div class="signin-glow" aria-hidden="true"></div>
+      <canvas class="signin-tubes-canvas" id="signin-tubes-canvas" aria-hidden="true"></canvas>
       <div class="signin-card" id="signin-card"></div>
+      <div class="signin-tubes-hint" id="signin-tubes-hint" aria-hidden="true">Move cursor · Click backdrop to randomize</div>
     </main>
   </div>
 
@@ -2615,7 +2664,13 @@
         viewSignin.hidden = viewName !== "signin";
         viewApp.hidden = viewName !== "app";
         renderMobileMenu();
-        if (viewName === "signin") renderSigninCard();
+        if (viewName === "signin") {
+          renderSigninCard();
+          requestAnimationFrame(() => {
+            initSigninTubes();
+            window.dispatchEvent(new Event("resize"));
+          });
+        }
 
         if (anchorId) {
           requestAnimationFrame(() => {
@@ -2624,6 +2679,68 @@
           });
         } else {
           window.scrollTo({ top: 0, behavior: "auto" });
+        }
+      }
+
+      /* -------------------------------------------------------------------
+         SIGN IN ONLY: Interactive 3D Tubes Background (threejs-components)
+         Lazy-loaded solely when #view-signin opens; fails silently offline.
+         ------------------------------------------------------------------- */
+      let signinTubesApp = null;
+      let signinTubesLoading = false;
+      let signinTubesFailed = false;
+
+      function randomHexColors(count) {
+        const list = [];
+        for (let i = 0; i < count; i += 1) {
+          list.push("#" + Math.floor(Math.random() * 16777215).toString(16).padStart(6, "0"));
+        }
+        return list;
+      }
+
+      async function initSigninTubes() {
+        if (signinTubesApp || signinTubesLoading || signinTubesFailed) return;
+        if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+        const shell = document.getElementById("signin-shell");
+        const canvas = document.getElementById("signin-tubes-canvas");
+        if (!shell || !canvas) return;
+
+        signinTubesLoading = true;
+        try {
+          const mod = await import("https://cdn.jsdelivr.net/npm/threejs-components@0.0.19/build/cursors/tubes1.min.js");
+          const TubesCursor = mod && mod.default;
+          if (typeof TubesCursor !== "function") {
+            signinTubesFailed = true;
+            return;
+          }
+          const app = TubesCursor(canvas, {
+            tubes: {
+              colors: ["#52a8ff", "#62c073", "#ededed"],
+              lights: {
+                intensity: 200,
+                colors: ["#52a8ff", "#62c073", "#ededed", "#8abfff"]
+              }
+            }
+          });
+          signinTubesApp = app;
+          shell.classList.add("is-tubes-ready");
+
+          // Click backdrop (never stealing clicks from the sign-in card or header) to randomize colors.
+          shell.addEventListener("click", (ev) => {
+            if (state.view !== "signin" || !signinTubesApp) return;
+            if (ev.target.closest("#signin-card") || ev.target.closest("a, button, header")) return;
+            try {
+              signinTubesApp.tubes.setColors(randomHexColors(3));
+              signinTubesApp.tubes.setLightsColors(randomHexColors(4));
+            } catch (_err) {
+              // Ignore if CDN build API differs.
+            }
+          });
+        } catch (_err) {
+          // Offline, blocked CDN, or unavailable WebGL: keep static radial glow fallback cleanly.
+          signinTubesFailed = true;
+        } finally {
+          signinTubesLoading = false;
         }
       }
 
