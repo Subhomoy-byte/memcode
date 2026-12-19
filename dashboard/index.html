@@ -1347,6 +1347,109 @@
     }
 
     /* =====================================================================
+       VIEW 4: PRIVACY POLICY
+       ===================================================================== */
+    .legal-shell {
+      max-width: 880px;
+      margin: 0 auto;
+      padding: 48px 56px 96px;
+      display: flex;
+      flex-direction: column;
+      gap: 24px;
+    }
+
+    .legal-card {
+      background: var(--bg-card);
+      border: 1px solid var(--ring);
+      padding: 28px 32px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .legal-card h2 {
+      margin: 0;
+      font-family: var(--font-display);
+      font-size: 20px;
+      font-weight: 500;
+      letter-spacing: -0.4px;
+      color: var(--ink);
+    }
+
+    .legal-card p,
+    .legal-card li {
+      margin: 0;
+      font-size: 14.5px;
+      line-height: 1.65;
+      color: var(--ink-sub);
+    }
+
+    .legal-card ul {
+      margin: 0;
+      padding-left: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .legal-card code {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--blue);
+      background: #050505;
+      border: 1px solid var(--ring-faint);
+      padding: 1px 6px;
+    }
+
+    .legal-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-family: var(--font-mono);
+      font-size: 12px;
+    }
+
+    .legal-table th,
+    .legal-table td {
+      text-align: left;
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--ring-faint);
+      vertical-align: top;
+      color: var(--ink-muted);
+    }
+
+    .legal-table th {
+      color: var(--ink-bright);
+      font-weight: 500;
+      text-transform: uppercase;
+      font-size: 11px;
+      letter-spacing: 0.06em;
+      border-bottom: 1px solid var(--ring);
+    }
+
+    .legal-table tr:last-child td {
+      border-bottom: 0;
+    }
+
+    .footer-links {
+      display: inline-flex;
+      align-items: center;
+      gap: 18px;
+      flex-wrap: wrap;
+    }
+
+    .footer-link {
+      color: var(--ink-muted);
+      text-decoration: none;
+      border-bottom: 1px solid transparent;
+      transition: color 140ms var(--ease), border-color 140ms var(--ease);
+    }
+
+    .footer-link:hover {
+      color: var(--ink);
+      border-bottom-color: var(--blue);
+    }
+
+    /* =====================================================================
        VIEW 3: MAIN WEBSITE (AUTHENTICATED / READ-ONLY DASHBOARD)
        ===================================================================== */
     .shell {
@@ -2442,6 +2545,12 @@
       .shell {
         padding: 28px 20px 96px;
       }
+      .legal-shell {
+        padding: 32px 20px 96px;
+      }
+      .legal-card {
+        padding: 22px 20px;
+      }
       .masthead-meta {
         align-items: flex-start;
       }
@@ -2666,7 +2775,10 @@
     </section>
 
     <footer class="site-footer">
-      <span>RelayMemory · MemCode</span>
+      <div class="footer-links">
+        <span>RelayMemory · MemCode</span>
+        <a class="footer-link" href="#privacy" data-go="privacy">Privacy Policy</a>
+      </div>
       <span>Keys stay server-side · Strict int exit_code == 0 proof-gate · Zero synthetic metrics</span>
     </footer>
   </div>
@@ -2746,6 +2858,156 @@
     </main>
   </div>
 
+  <!-- VIEW 4: PRIVACY POLICY -->
+  <div id="view-privacy" class="view" hidden>
+    <header class="site-header is-sticky">
+      <a class="brand" href="#landing" data-go="landing">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <rect x="2" y="2" width="8" height="8" stroke="#FFFFFF" stroke-width="1.8" />
+          <rect x="14" y="14" width="8" height="8" fill="#52a8ff" />
+          <path d="M10 6H18V14" stroke="#FFFFFF" stroke-width="1.8" />
+          <path d="M6 10V18H14" stroke="#62c073" stroke-width="1.8" />
+        </svg>
+        <span>RelayMemory</span>
+      </a>
+      <nav class="header-nav" aria-label="Legal navigation">
+        <a href="#landing" data-go="landing">Overview</a>
+        <a href="#workspace" data-go="app">Workspace</a>
+        <a href="#privacy" data-go="privacy" aria-current="page">Privacy</a>
+      </nav>
+      <div class="header-right">
+        <a class="btn-square btn-square-sm header-desktop-cta" href="#signin" data-go="signin">
+          <span>Sign in</span>
+          <svg width="11" height="11" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+            <path d="M2 10L10 2M4 2H10V8" />
+          </svg>
+        </a>
+        <button type="button" class="menu-toggle" data-open-menu aria-label="Open menu" aria-expanded="false">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+            <path d="M4 7h16M4 17h16" />
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <main class="legal-shell" aria-labelledby="h-privacy">
+      <div class="masthead">
+        <div class="masthead-top">
+          <div>
+            <h1 id="h-privacy">Privacy Policy</h1>
+            <p>A plain-English summary of what RelayMemory (MemCode) stores, how credentials are protected, and how you can remove your data.</p>
+          </div>
+          <div class="masthead-meta">
+            <span>EFFECTIVE 2026-12-19</span>
+            <span class="v-chip is-pass"><span class="v-chip-dot"></span><span>NO AD TRACKERS</span></span>
+          </div>
+        </div>
+        <div class="btn-row">
+          <a class="btn-square btn-square-ghost btn-square-sm" href="#landing" data-go="landing">Back to overview</a>
+          <a class="btn-square btn-square-ghost btn-square-sm" href="#workspace" data-go="app">Open dashboard</a>
+        </div>
+      </div>
+
+      <section class="legal-card">
+        <h2>1. Information we collect</h2>
+        <p>We only store the minimum data required to sign you in, isolate repository memory spaces, and record verifiable request provenance.</p>
+        <div style="overflow-x:auto;">
+          <table class="legal-table">
+            <thead>
+              <tr>
+                <th style="width:28%;">Category</th>
+                <th style="width:42%;">What is stored</th>
+                <th style="width:30%;">Where</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td style="color:#ededed;">Password account</td>
+                <td>Username, optional display name, failed-attempt count, lockout timestamp, and a salted <code>scrypt</code> hash. Plaintext passwords are never stored.</td>
+                <td>Supabase (<code>public.users</code>, RLS-locked <code>public.user_credentials</code>)</td>
+              </tr>
+              <tr>
+                <td style="color:#ededed;">GitHub OAuth account</td>
+                <td>GitHub numeric ID, login, display name, email (if provided by GitHub), avatar URL, and profile URL.</td>
+                <td>Supabase (<code>public.users</code>)</td>
+              </tr>
+              <tr>
+                <td style="color:#ededed;">Session &amp; OAuth token</td>
+                <td>Your session ID (<code>jti</code>) and expiry are stored in Postgres. Your GitHub access token stays encrypted inside an <code>HttpOnly</code>, <code>SameSite=Lax</code>, <code>Secure</code> cookie (<code>rm_session</code>) and is never written to the database.</td>
+                <td>Encrypted browser cookie + <code>public.api_sessions</code></td>
+              </tr>
+              <tr>
+                <td style="color:#ededed;">Connected repositories</td>
+                <td>Repository owner, name, privacy flag, default branch, and derived Geniffy <code>space_id</code>.</td>
+                <td>Supabase (<code>public.connected_repos</code>)</td>
+              </tr>
+              <tr>
+                <td style="color:#ededed;">Audit metadata</td>
+                <td>Action name, HTTP status code, <code>X-Request-ID</code> provenance IDs, timestamps, and non-secret metadata.</td>
+                <td>Supabase (<code>public.audit_events</code>) &amp; rotating local JSONL</td>
+              </tr>
+              <tr>
+                <td style="color:#ededed;">Memory notes &amp; diffs</td>
+                <td>Engineering notes, dead ends, and diff checks submitted via the workspace or CLI. Content passes through regex, entropy, and <code>.env</code> secret scrubbing before reaching Geniffy.</td>
+                <td>Scoped Geniffy space per repository/team</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="legal-card">
+        <h2>2. How we protect your data</h2>
+        <ul>
+          <li><strong>No plaintext passwords:</strong> Passwords are hashed server-side using <code>hashlib.scrypt</code> (<code>N=16384, r=8, p=1</code>) with a unique 16-byte random salt per user, verified with constant-time comparison, and protected by a 5-attempt / 15-minute lockout.</li>
+          <li><strong>Strict database isolation:</strong> Row Level Security (RLS) is enabled on every Supabase table, blocking all direct <code>anon</code> and <code>authenticated</code> browser queries. Only our server-side API accesses the database using <code>service_role</code>.</li>
+          <li><strong>No browser API keys:</strong> <code>GENIFFY_API_KEY</code>, <code>GITHUB_CLIENT_SECRET</code>, <code>SESSION_SECRET</code>, and <code>SUPABASE_SERVICE_ROLE_KEY</code> live solely in server environment variables and are never sent to the browser.</li>
+          <li><strong>Secret scrubbing:</strong> Memory writes pass through pre-write secret detection inside <code>memory.py</code> before storage.</li>
+        </ul>
+      </section>
+
+      <section class="legal-card">
+        <h2>3. What we do not do</h2>
+        <ul>
+          <li>We do <strong>not</strong> sell, rent, or trade your personal information or repository data.</li>
+          <li>We do <strong>not</strong> run advertising pixels, third-party behavioral analytics, or cross-site tracking cookies.</li>
+          <li>We do <strong>not</strong> expose password hashes, OAuth access tokens, or server API keys in client responses, dashboard snapshots (<code>dashboard/data.json</code>), or audit logs.</li>
+        </ul>
+      </section>
+
+      <section class="legal-card">
+        <h2>4. Cookies &amp; third-party services</h2>
+        <p>RelayMemory uses only essential functional cookies for authentication:</p>
+        <ul>
+          <li><code>rm_session</code> (<code>HttpOnly</code>, 12-hour TTL) — holds your encrypted active session.</li>
+          <li><code>rm_oauth_state</code> (<code>HttpOnly</code>, 10-minute TTL) — protects GitHub OAuth sign-in against CSRF.</li>
+        </ul>
+        <p>Infrastructure and optional assets loaded by the service:</p>
+        <ul>
+          <li><strong>Vercel</strong> (hosting and serverless FastAPI runtime)</li>
+          <li><strong>Supabase</strong> (Postgres storage for accounts, sessions, repos, and audit events)</li>
+          <li><strong>GitHub</strong> (OAuth authentication and repository diff reads when you connect GitHub)</li>
+          <li><strong>Geniffy</strong> (isolated memory storage and briefing recall)</li>
+          <li><strong>Google Fonts</strong> (typography stylesheets) and <strong>jsDelivr CDN</strong> (optional interactive 3D background loaded only on the Sign In page; skipped automatically on reduced motion)</li>
+        </ul>
+      </section>
+
+      <section class="legal-card">
+        <h2>5. Retention, deletion &amp; your choices</h2>
+        <ul>
+          <li><strong>Sign out:</strong> Signing out immediately deletes the <code>rm_session</code> cookie and marks the session revoked (<code>revoked_at</code>) in <code>public.api_sessions</code>.</li>
+          <li><strong>Memory erasure:</strong> Isolated repository/team memory spaces can be cleared via <code>forget_space()</code> in <code>memory.py</code>.</li>
+          <li><strong>Backups:</strong> Local/CI sanitized backup snapshots follow a 30-day retention window and are secret-scanned before writing.</li>
+          <li><strong>Account deletion &amp; questions:</strong> To request full deletion of your user record, credentials, connected repositories, or audit events, open an issue on the project repository (<code>github.com/Subhomoy-byte/memcode</code>) or contact the project maintainer directly.</li>
+        </ul>
+      </section>
+
+      <footer class="app-footer">
+        RelayMemory · MemCode · <a class="footer-link" href="#landing" data-go="landing">Overview</a> · <a class="footer-link" href="#signin" data-go="signin">Sign in</a> · <a class="footer-link" href="#workspace" data-go="app">Workspace</a>
+      </footer>
+    </main>
+  </div>
+
   <!-- Grounded warning dock (persists across all views) -->
   <aside class="warn-dock" id="warn-dock" aria-label="Alerts and checks">
     <section class="warn-popup" id="warn-popup" role="region" aria-labelledby="warn-popup-title" hidden></section>
@@ -2762,6 +3024,7 @@
       const viewLanding = document.getElementById("view-landing");
       const viewSignin = document.getElementById("view-signin");
       const viewApp = document.getElementById("view-app");
+      const viewPrivacy = document.getElementById("view-privacy");
       const appEl = document.getElementById("app");
       const statusEl = document.getElementById("topbar-status");
       const signinCardEl = document.getElementById("signin-card");
@@ -2920,18 +3183,21 @@
          VIEW ROUTING: Landing -> Sign In -> Main Website
          ------------------------------------------------------------------- */
       function resolveInitialView() {
+        const path = (window.location.pathname || "").replace(/\/+$/, "");
         const hash = (window.location.hash || "").replace(/^#/, "");
+        if (path === "/privacy" || hash === "privacy") return "privacy";
         if (state.authError || hash === "signin") return "signin";
         if (APP_HASHES.has(hash)) return "app";
         return "landing";
       }
 
       function setView(viewName, anchorId) {
-        if (!["landing", "signin", "app"].includes(viewName)) viewName = "landing";
+        if (!["landing", "signin", "app", "privacy"].includes(viewName)) viewName = "landing";
         state.view = viewName;
         viewLanding.hidden = viewName !== "landing";
         viewSignin.hidden = viewName !== "signin";
         viewApp.hidden = viewName !== "app";
+        if (viewPrivacy) viewPrivacy.hidden = viewName !== "privacy";
         renderMobileMenu();
         if (viewName === "signin") {
           renderSigninCard();
@@ -3469,7 +3735,7 @@
             </div>
           </div>
           <p class="helper-line mono" style="font-size:11px;">
-            Passwords are salted &amp; scrypt-hashed server-side. No plaintext passwords ever stored.
+            Passwords are salted &amp; scrypt-hashed server-side. No plaintext passwords ever stored. · <a class="footer-link" href="#privacy" data-go="privacy">Privacy Policy</a>
           </p>
         `;
       }
@@ -4724,7 +4990,7 @@
           </section>
 
           <footer class="app-footer">
-            Read-only view backed by sanitized <code>dashboard/data.json</code> · Zero browser API keys.
+            Read-only view backed by sanitized <code>dashboard/data.json</code> · Zero browser API keys · <a class="footer-link" href="#privacy" data-go="privacy">Privacy Policy</a>
           </footer>
         `;
       }
@@ -4757,7 +5023,7 @@
           const targetView = goEl.getAttribute("data-go");
           const anchor = goEl.getAttribute("data-anchor") || (goEl.getAttribute("href") || "").replace(/^#/, "");
           e.preventDefault();
-          const cleanAnchor = anchor && anchor !== targetView && anchor !== "landing" && anchor !== "signin" ? anchor : null;
+          const cleanAnchor = anchor && anchor !== targetView && anchor !== "landing" && anchor !== "signin" && anchor !== "privacy" ? anchor : null;
           setView(targetView, cleanAnchor);
           try {
             window.history.pushState({}, "", cleanAnchor ? `#${cleanAnchor}` : `#${targetView}`);
@@ -5270,7 +5536,8 @@
 
       window.addEventListener("hashchange", () => {
         const hash = (window.location.hash || "").replace(/^#/, "");
-        if (hash === "signin") setView("signin");
+        if (hash === "privacy") setView("privacy");
+        else if (hash === "signin") setView("signin");
         else if (APP_HASHES.has(hash)) setView("app", hash === "top" ? null : hash);
         else setView("landing", hash && hash !== "landing" ? hash : null);
       });

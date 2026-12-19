@@ -39,6 +39,12 @@ def test_dashboard_static_routes_served() -> None:
     assert index.status_code == 200
     assert "text/html" in index.headers["content-type"]
 
+    privacy = client.get("/privacy")
+    assert privacy.status_code == 200
+    assert "text/html" in privacy.headers["content-type"]
+    assert "Privacy Policy" in privacy.text
+    assert client.head("/privacy").status_code == 200
+
     data = client.get("/data.json")
     assert data.status_code == 200
     assert "application/json" in data.headers["content-type"]

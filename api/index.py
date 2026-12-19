@@ -499,6 +499,7 @@ class PasswordAuthRequest(BaseModel):
 
 @app.api_route("/", methods=["GET", "HEAD"], include_in_schema=False)
 @app.api_route("/index.html", methods=["GET", "HEAD"], include_in_schema=False)
+@app.api_route("/privacy", methods=["GET", "HEAD"], include_in_schema=False)
 def serve_dashboard_index() -> FileResponse:
     index_path = DASHBOARD_DIR / "index.html"
     if not index_path.is_file():
