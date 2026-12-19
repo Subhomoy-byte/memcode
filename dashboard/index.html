@@ -471,10 +471,154 @@
       width: 100%;
       max-width: var(--container);
       margin: 0 auto;
-      padding: 160px 56px 72px;
+      padding: 152px 56px 72px;
+      display: grid;
+      grid-template-columns: minmax(0, 1.2fr) minmax(260px, 0.8fr);
+      align-items: center;
+      gap: 48px;
+    }
+
+    .hero-copy {
       display: flex;
       flex-direction: column;
       gap: 24px;
+      min-width: 0;
+    }
+
+    /* Ethereal floating aurora character head (beside hero copy) */
+    .hero-aurora-wrap {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      position: relative;
+      min-height: 360px;
+      pointer-events: none;
+      user-select: none;
+    }
+
+    .aurora-head {
+      position: relative;
+      width: clamp(270px, 28vw, 390px);
+      aspect-ratio: 1 / 1;
+      animation: auroraFloat 7s ease-in-out infinite;
+      will-change: transform;
+    }
+
+    .aurora-halo {
+      position: absolute;
+      inset: -24%;
+      border-radius: 50%;
+      background:
+        radial-gradient(circle at 38% 36%, rgba(50, 230, 255, 0.22) 0%, rgba(147, 102, 255, 0.16) 34%, rgba(79, 156, 255, 0.08) 54%, rgba(0, 0, 0, 0) 74%);
+      filter: blur(42px);
+      animation: auroraBreathe 9s ease-in-out infinite;
+    }
+
+    .aurora-sphere {
+      position: absolute;
+      inset: 0;
+      border-radius: 50%;
+      background:
+        radial-gradient(circle at 42% 36%, rgba(244, 247, 255, 0.56) 0%, rgba(142, 202, 255, 0.34) 26%, rgba(147, 102, 255, 0.22) 48%, rgba(50, 230, 255, 0.08) 64%, rgba(0, 0, 0, 0) 78%);
+      filter: blur(18px);
+    }
+
+    .aurora-blob {
+      position: absolute;
+      border-radius: 50%;
+      filter: blur(34px);
+      mix-blend-mode: screen;
+      will-change: transform;
+    }
+
+    .aurora-blob.is-cyan {
+      width: 68%;
+      height: 68%;
+      top: 6%;
+      left: 4%;
+      background: radial-gradient(circle, rgba(50, 230, 255, 0.9) 0%, rgba(50, 230, 255, 0.34) 48%, rgba(0, 0, 0, 0) 76%);
+      animation: auroraDriftA 11s ease-in-out infinite;
+    }
+
+    .aurora-blob.is-violet {
+      width: 72%;
+      height: 72%;
+      bottom: 4%;
+      right: 4%;
+      background: radial-gradient(circle, rgba(147, 102, 255, 0.9) 0%, rgba(147, 102, 255, 0.36) 48%, rgba(0, 0, 0, 0) 76%);
+      animation: auroraDriftB 13s ease-in-out infinite;
+    }
+
+    .aurora-blob.is-blue {
+      width: 70%;
+      height: 70%;
+      top: 20%;
+      left: 18%;
+      background: radial-gradient(circle, rgba(79, 156, 255, 0.92) 0%, rgba(79, 156, 255, 0.3) 50%, rgba(0, 0, 0, 0) 78%);
+      animation: auroraDriftC 10s ease-in-out infinite;
+    }
+
+    .aurora-blob.is-pearl {
+      width: 52%;
+      height: 52%;
+      top: 18%;
+      left: 20%;
+      background: radial-gradient(circle, rgba(248, 250, 255, 0.72) 0%, rgba(232, 242, 255, 0.24) 50%, rgba(0, 0, 0, 0) 78%);
+      filter: blur(24px);
+    }
+
+    .aurora-face {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      z-index: 3;
+      transition: transform 260ms var(--ease);
+      will-change: transform;
+      filter: drop-shadow(0 0 10px rgba(255, 255, 255, 0.42));
+    }
+
+    .aurora-shadow {
+      position: absolute;
+      bottom: -8%;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 52%;
+      height: 22px;
+      border-radius: 50%;
+      background: radial-gradient(circle, rgba(108, 174, 255, 0.28) 0%, rgba(155, 123, 255, 0.12) 48%, transparent 76%);
+      filter: blur(12px);
+      animation: auroraShadow 7s ease-in-out infinite;
+    }
+
+    @keyframes auroraFloat {
+      0%, 100% { transform: translateY(0px); }
+      50% { transform: translateY(-14px); }
+    }
+
+    @keyframes auroraBreathe {
+      0%, 100% { transform: scale(0.98); opacity: 0.88; }
+      50% { transform: scale(1.05); opacity: 1; }
+    }
+
+    @keyframes auroraShadow {
+      0%, 100% { transform: translateX(-50%) scale(1); opacity: 0.85; }
+      50% { transform: translateX(-50%) scale(0.82); opacity: 0.5; }
+    }
+
+    @keyframes auroraDriftA {
+      0%, 100% { transform: translate(0%, 0%) scale(1); }
+      50% { transform: translate(18%, 12%) scale(1.08); }
+    }
+
+    @keyframes auroraDriftB {
+      0%, 100% { transform: translate(0%, 0%) scale(1); }
+      50% { transform: translate(-18%, -14%) scale(1.06); }
+    }
+
+    @keyframes auroraDriftC {
+      0%, 100% { transform: translate(0%, 0%) scale(0.96); }
+      50% { transform: translate(-10%, 14%) scale(1.1); }
     }
 
     .hero-subtext {
@@ -2260,7 +2404,16 @@
         display: inline-flex;
       }
       .hero-content {
-        padding: 140px 24px 56px;
+        padding: 112px 24px 56px;
+        grid-template-columns: 1fr;
+        gap: 28px;
+      }
+      .hero-aurora-wrap {
+        order: -1;
+        min-height: 220px;
+      }
+      .aurora-head {
+        width: 220px;
       }
       .landing-band {
         padding: 64px 24px;
@@ -2304,7 +2457,7 @@
     }
 
     @media (prefers-reduced-motion: reduce) {
-      .chart-bar, .chart-line, .chart-area, .live-dot { animation: none !important; }
+      .chart-bar, .chart-line, .chart-area, .live-dot, .aurora-head, .aurora-halo, .aurora-blob, .aurora-shadow { animation: none !important; }
       * { transition-duration: 0ms !important; scroll-behavior: auto !important; }
     }
   </style>
@@ -2374,20 +2527,65 @@
         <div class="hero-scrim-deep"></div>
       </div>
       <div class="hero-content">
-        <h1 class="headline-fluid">Shared memory that stops agents from repeating dead ends.</h1>
-        <p class="hero-subtext">
-          RelayMemory gives Cursor, Claude Code, Antigravity, and CI pipelines a proof-gated, secret-scrubbed ledger of what passed, what failed, and what turned stale.
-        </p>
-        <div class="hero-actions">
-          <a class="btn-square btn-square-lg" id="landing-hero-cta" href="#signin" data-go="signin">
-            <span>Sign in to RelayMemory</span>
-            <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
-              <path d="M2 10L10 2M4 2H10V8" />
+        <div class="hero-copy">
+          <h1 class="headline-fluid">Shared memory that stops agents from repeating dead ends.</h1>
+          <p class="hero-subtext">
+            RelayMemory gives Cursor, Claude Code, Antigravity, and CI pipelines a proof-gated, secret-scrubbed ledger of what passed, what failed, and what turned stale.
+          </p>
+          <div class="hero-actions">
+            <a class="btn-square btn-square-lg" id="landing-hero-cta" href="#signin" data-go="signin">
+              <span>Sign in to RelayMemory</span>
+              <svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+                <path d="M2 10L10 2M4 2H10V8" />
+              </svg>
+            </a>
+            <a class="btn-square btn-square-lg btn-square-ghost" href="#event-stream">
+              <span>Inspect event stream</span>
+            </a>
+          </div>
+        </div>
+
+        <div class="hero-aurora-wrap" id="hero-aurora" aria-hidden="true">
+          <div class="aurora-head">
+            <div class="aurora-halo"></div>
+            <div class="aurora-sphere">
+              <span class="aurora-blob is-cyan"></span>
+              <span class="aurora-blob is-violet"></span>
+              <span class="aurora-blob is-blue"></span>
+              <span class="aurora-blob is-pearl"></span>
+            </div>
+            <svg class="aurora-face" id="aurora-face" viewBox="0 0 260 260" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <defs>
+                <filter id="aurora-line-glow" x="-25%" y="-25%" width="150%" height="150%">
+                  <feGaussianBlur stdDeviation="2.4" result="blur" />
+                  <feMerge>
+                    <feMergeNode in="blur" />
+                    <feMergeNode in="SourceGraphic" />
+                  </feMerge>
+                </filter>
+                <linearGradient id="aurora-rim" x1="40" y1="36" x2="220" y2="224" gradientUnits="userSpaceOnUse">
+                  <stop offset="0%" stop-color="#ffffff" stop-opacity="0.88" />
+                  <stop offset="50%" stop-color="#e8f3ff" stop-opacity="0.34" />
+                  <stop offset="100%" stop-color="#ffffff" stop-opacity="0.6" />
+                </linearGradient>
+              </defs>
+              <g filter="url(#aurora-line-glow)" stroke-linecap="round" stroke-linejoin="round">
+                <!-- Whisper-soft translucent head rim -->
+                <circle cx="130" cy="130" r="84" stroke="url(#aurora-rim)" stroke-width="1" stroke-opacity="0.34" />
+                <!-- Notion-style high curved eyebrows -->
+                <path d="M97 92 Q108 80 120 87" stroke="#ffffff" stroke-width="2.6" />
+                <path d="M140 86 Q152 79 164 90" stroke="#ffffff" stroke-width="2.6" />
+                <!-- Simple calm dot eyes -->
+                <circle cx="110" cy="112" r="3.8" fill="#ffffff" />
+                <circle cx="151" cy="112" r="3.8" fill="#ffffff" />
+                <!-- Prominent geometric "L" shaped nose line -->
+                <path d="M131 106 L131 142 Q131 151 140 151 L151 151" stroke="#ffffff" stroke-width="2.5" />
+                <!-- Subtle neutral calm mouth -->
+                <path d="M118 171 Q131 174 144 171" stroke="#ffffff" stroke-width="2" stroke-opacity="0.82" />
+              </g>
             </svg>
-          </a>
-          <a class="btn-square btn-square-lg btn-square-ghost" href="#event-stream">
-            <span>Inspect event stream</span>
-          </a>
+            <div class="aurora-shadow"></div>
+          </div>
         </div>
       </div>
     </section>
@@ -5154,6 +5352,27 @@ python -m http.server 8000 -d dashboard</pre>
       }
 
       boot();
+
+      // Subtle gaze parallax for the landing hero aurora character (disabled on reduced motion).
+      (function wireAuroraParallax() {
+        const hero = document.getElementById("landing");
+        const face = document.getElementById("aurora-face");
+        if (!hero || !face) return;
+        if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+        hero.addEventListener("pointermove", (ev) => {
+          if (state.view !== "landing") return;
+          const rect = hero.getBoundingClientRect();
+          if (!rect.width || !rect.height) return;
+          const nx = (ev.clientX - rect.left) / rect.width - 0.65;
+          const ny = (ev.clientY - rect.top) / rect.height - 0.5;
+          const tx = Math.max(-9, Math.min(9, nx * 18));
+          const ty = Math.max(-8, Math.min(8, ny * 16));
+          face.style.transform = `translate3d(${tx.toFixed(1)}px, ${ty.toFixed(1)}px, 0)`;
+        });
+        hero.addEventListener("pointerleave", () => {
+          face.style.transform = "translate3d(0, 0, 0)";
+        });
+      })();
     })();
   </script>
 </body>
