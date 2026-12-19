@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" fill="none">
+  <defs>
+    <radialGradient id="rm-glow" cx="72%" cy="72%" r="60%">
+      <stop offset="0%" stop-color="#52a8ff" stop-opacity="0.32" />
+      <stop offset="55%" stop-color="#62c073" stop-opacity="0.08" />
+      <stop offset="100%" stop-color="#000000" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="rm-frame" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.34" />
+      <stop offset="50%" stop-color="#ffffff" stop-opacity="0.12" />
+      <stop offset="100%" stop-color="#52a8ff" stop-opacity="0.4" />
+    </linearGradient>
+  </defs>
+
+  <!-- Crisp dark-obsidian tab tile (visible on both light and dark browser tab bars) -->
+  <rect x="2" y="2" width="60" height="60" rx="12" fill="#050505" />
+  <rect x="2" y="2" width="60" height="60" rx="12" fill="url(#rm-glow)" />
+  <rect x="2.75" y="2.75" width="58.5" height="58.5" rx="11.25" stroke="url(#rm-frame)" stroke-width="1.5" />
+
+  <!-- Orthogonal relay memory pathways -->
+  <path d="M27 19H43V35" stroke="#ffffff" stroke-width="4" stroke-linecap="square" stroke-linejoin="miter" />
+  <path d="M19 27V43H35" stroke="#62c073" stroke-width="4" stroke-linecap="square" stroke-linejoin="miter" />
+
+  <!-- Source memory node (hollow crisp white) -->
+  <rect x="13" y="13" width="14" height="14" fill="#050505" stroke="#ffffff" stroke-width="4" />
+
+  <!-- Verified target relay node (electric blue #52a8ff) -->
+  <rect x="35" y="35" width="16" height="16" fill="#52a8ff" />
+  <rect x="40" y="40" width="6" height="6" fill="#050505" />
+</svg>

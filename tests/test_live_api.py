@@ -58,6 +58,13 @@ def test_dashboard_static_routes_served() -> None:
     assert client.head("/").status_code == 200
     assert client.head("/data.json").status_code == 200
     assert client.head("/hero-bg.png").status_code == 200
+
+    fav = client.get("/favicon.svg")
+    assert fav.status_code == 200
+    assert "image/svg+xml" in fav.headers["content-type"]
+    assert "<svg" in fav.text
+    assert client.head("/favicon.svg").status_code == 200
+    assert client.get("/favicon.ico", follow_redirects=False).status_code == 302
     assert client.post("/api/nonexistent").status_code == 404
 
 
@@ -322,3 +329,186 @@ def test_check_endpoint_calls_real_memory_recall_and_flags_dead_end(monkeypatch:
     finally:
         memory.set_test_http_client(None)
         memory.clear_audit_log()
+
+
+def test_password_scrypt_hashing_and_verification() -> None:
+    h1 = live_api._hash_password("correct horse battery staple")  # noqa: SLF001
+    h2 = live_api._hash_password("correct horse battery staple")  # noqa: SLF001
+    assert h1.startswith("scrypt$16384$8$1$")
+    assert h1 != h2  # unique random salt per hash
+    assert "correct horse" not in h1
+    assert live_api._verify_password("correct horse battery staple", h1) is True  # noqa: SLF001
+    assert live_api._verify_password("wrong password here", h1) is False  # noqa: SLF001
+    assert live_api._verify_password("anything", "not-a-valid-hash") is False  # noqa: SLF001
+
+
+def test_password_signup_login_lockout_and_github_guard(monkeypatch: pytest.MonkeyPatch) -> None:
+    _set_server_env(monkeypatch)
+    monkeypatch.setenv("SUPABASE_URL", "https://example.supabase.co")
+    monkeypatch.setenv("SUPABASE_SERVICE_ROLE_KEY", "sb_secret_test_only")
+
+    users_db: dict[str, dict] = {}
+    creds_db: dict[str, dict] = {}
+    audit_db: list[dict] = []
+
+    def sb_handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        method = request.method
+        params = request.url.params
+
+        if path == "/rest/v1/user_credentials" and method == "GET":
+            ul = str(params.get("username_lower", "")).removeprefix("eq.")
+            row = creds_db.get(ul)
+            return httpx.Response(200, json=[row] if row else [])
+
+        if path == "/rest/v1/user_credentials" and method == "POST":
+            body = json.loads(request.content.decode("utf-8"))
+            ul = body["username_lower"]
+            if ul in creds_db:
+                return httpx.Response(409, json={"message": "duplicate"})
+            creds_db[ul] = {**body, "locked_until": None}
+            return httpx.Response(201, text="")
+
+        if path == "/rest/v1/user_credentials" and method == "PATCH":
+            uid = str(params.get("user_id", "")).removeprefix("eq.")
+            body = json.loads(request.content.decode("utf-8"))
+            for row in creds_db.values():
+                if row["user_id"] == uid:
+                    row.update(body)
+            return httpx.Response(204, text="")
+
+        if path == "/rest/v1/users" and method == "POST":
+            body = json.loads(request.content.decode("utf-8"))
+            assert "password" not in body
+            assert "password_hash" not in body
+            uid = "22222222-2222-2222-2222-222222222222"
+            users_db[uid] = {"id": uid, **body}
+            return httpx.Response(201, json=[users_db[uid]])
+
+        if path == "/rest/v1/users" and method == "GET":
+            if "id" in params:
+                uid = str(params["id"]).removeprefix("eq.")
+                return httpx.Response(200, json=[users_db[uid]] if uid in users_db else [])
+            if "login" in params:
+                login = str(params["login"]).removeprefix("eq.")
+                matches = [u for u in users_db.values() if u.get("login") == login]
+                return httpx.Response(200, json=matches)
+            return httpx.Response(200, json=[])
+
+        if path == "/rest/v1/users" and method == "PATCH":
+            return httpx.Response(204, text="")
+
+        if path == "/rest/v1/api_sessions":
+            if method == "GET":
+                return httpx.Response(200, json=[])
+            return httpx.Response(201, text="")
+
+        if path == "/rest/v1/audit_events" and method == "POST":
+            body = json.loads(request.content.decode("utf-8"))
+            audit_db.append(body)
+            return httpx.Response(201, text="")
+
+        return httpx.Response(404, text="not found")
+
+    orig_async_client = httpx.AsyncClient
+    mock_transport = httpx.MockTransport(sb_handler)
+
+    def fake_async_client(*args, **kwargs):
+        kwargs["transport"] = mock_transport
+        return orig_async_client(*args, **kwargs)
+
+    with patch.object(live_api.httpx, "AsyncClient", side_effect=fake_async_client):
+        client = TestClient(live_api.app)
+
+        # Reject weak password matching username
+        bad_pw = client.post("/api/auth/signup", json={"username": "AlexDev1", "password": "AlexDev1"})
+        assert bad_pw.status_code == 400
+
+        # Valid signup stores ONLY scrypt hash and never leaks secrets
+        secret_pw = "UltraSafePass!99"
+        signup = client.post(
+            "/api/auth/signup",
+            json={"username": "AlexDev", "password": secret_pw, "display_name": "Alex"},
+        )
+        assert signup.status_code == 201
+        signup_json = signup.json()
+        assert signup_json["user"]["login"] == "AlexDev"
+        assert signup_json["user"]["auth_provider"] == "password"
+        assert signup_json["user"]["has_github"] is False
+        assert secret_pw not in json.dumps(signup_json)
+        assert "scrypt$" not in json.dumps(signup_json)
+        assert live_api.SESSION_COOKIE in signup.cookies
+        assert creds_db["alexdev"]["password_hash"].startswith("scrypt$")
+        assert secret_pw not in creds_db["alexdev"]["password_hash"]
+        assert secret_pw not in json.dumps(audit_db)
+
+        # Duplicate username rejected case-insensitively
+        dup = client.post("/api/auth/signup", json={"username": "alexdev", "password": secret_pw})
+        assert dup.status_code == 409
+
+        # Status shows authenticated password user
+        st = client.get("/api/status").json()
+        assert st["authenticated"] is True
+        assert st["password_auth_configured"] is True
+        assert st["user"]["auth_provider"] == "password"
+        assert st["user"]["has_github"] is False
+
+        # GitHub-only endpoints return clean 403 for password-only user
+        repos = client.get("/api/repos")
+        assert repos.status_code == 403
+        assert "Connect GitHub" in repos.json()["detail"]
+
+        # Logout clears cookie
+        assert client.post("/api/auth/logout").status_code == 200
+        assert client.get("/api/status").json()["authenticated"] is False
+
+        # 5 wrong passwords lock account; 6th attempt returns 429 even with correct password
+        for _ in range(5):
+            r = client.post("/api/auth/password-login", json={"username": "alexdev", "password": "WrongPassword!1"})
+            assert r.status_code == 401
+            assert r.json()["detail"] == "Invalid username or password."
+        locked = client.post("/api/auth/password-login", json={"username": "alexdev", "password": secret_pw})
+        assert locked.status_code == 429
+
+        # Reset lock and confirm case-insensitive login succeeds
+        creds_db["alexdev"]["locked_until"] = None
+        ok_login = client.post("/api/auth/password-login", json={"username": "ALEXDEV", "password": secret_pw})
+        assert ok_login.status_code == 200
+        assert creds_db["alexdev"]["failed_attempts"] == 0
+        assert ok_login.json()["user"]["login"] == "AlexDev"
+
+        # GitHub user colliding with existing password account is blocked
+        import asyncio
+        assert asyncio.run(live_api._sb_has_password_username_conflict("AlexDev", 999)) is True  # noqa: SLF001
+
+
+def test_password_signup_rolls_back_user_on_credential_failure(monkeypatch: pytest.MonkeyPatch) -> None:
+    _set_server_env(monkeypatch)
+    monkeypatch.setenv("SUPABASE_URL", "https://example.supabase.co")
+    monkeypatch.setenv("SUPABASE_SERVICE_ROLE_KEY", "sb_secret_test_only")
+    deleted_ids: list[str] = []
+
+    def sb_handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/rest/v1/user_credentials" and request.method == "GET":
+            return httpx.Response(200, json=[])
+        if request.url.path == "/rest/v1/users" and request.method == "POST":
+            return httpx.Response(201, json=[{"id": "33333333-3333-3333-3333-333333333333"}])
+        if request.url.path == "/rest/v1/user_credentials" and request.method == "POST":
+            return httpx.Response(500, json={"message": "boom"})
+        if request.url.path == "/rest/v1/users" and request.method == "DELETE":
+            deleted_ids.append(str(request.url.params.get("id", "")))
+            return httpx.Response(204, text="")
+        return httpx.Response(404, text="not found")
+
+    orig_async_client = httpx.AsyncClient
+    mock_transport = httpx.MockTransport(sb_handler)
+
+    def fake_async_client(*args, **kwargs):
+        kwargs["transport"] = mock_transport
+        return orig_async_client(*args, **kwargs)
+
+    with patch.object(live_api.httpx, "AsyncClient", side_effect=fake_async_client):
+        client = TestClient(live_api.app)
+        resp = client.post("/api/auth/signup", json={"username": "orphan_test", "password": "SafePassword!42"})
+    assert resp.status_code == 502
+    assert deleted_ids == ["eq.33333333-3333-3333-3333-333333333333"]

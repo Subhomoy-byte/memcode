@@ -5,6 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="description" content="RelayMemory — shared, proof-gated engineering memory for coding agents. Cross-tool recall, dead-end avoidance, and live workflow telemetry." />
   <title>RelayMemory — Shared Memory for Coding Agents</title>
+  <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+  <link rel="shortcut icon" type="image/svg+xml" href="./favicon.svg" />
+  <link rel="apple-touch-icon" href="./favicon.svg" />
+  <meta name="theme-color" content="#000000" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500;600&family=Geist:wght@400;500;600&family=Inter:wght@400;500;600&family=Inter+Tight:wght@400;500;600&display=swap" rel="stylesheet" />
@@ -1144,6 +1148,51 @@
       flex: 1;
       height: 1px;
       background: var(--ring-faint);
+    }
+
+    .auth-tabs {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      border: 1px solid var(--ring);
+    }
+
+    .auth-tab {
+      appearance: none;
+      border: 0;
+      border-right: 1px solid var(--ring);
+      background: transparent;
+      color: var(--ink-muted);
+      font-family: var(--font-mono);
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      padding: 10px 12px;
+      cursor: pointer;
+      border-radius: 0px;
+      transition: background 140ms var(--ease), color 140ms var(--ease);
+    }
+
+    .auth-tab:last-child { border-right: 0; }
+    .auth-tab:hover { color: var(--ink); background: var(--bg-hover); }
+    .auth-tab[aria-selected="true"] {
+      background: rgba(82, 168, 255, 0.14);
+      color: var(--blue);
+    }
+
+    .auth-form {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .auth-form .ws-input {
+      background: rgba(5, 5, 5, 0.9);
+      padding: 10px 12px;
+    }
+
+    .auth-form .ws-input:focus {
+      border-color: var(--blue);
+      outline: none;
     }
 
     /* =====================================================================
@@ -2520,6 +2569,10 @@
         data: null,
         apiStatus: null,
         authError: "",
+        authMode: "login",
+        authBusy: false,
+        authUserDraft: "",
+        authNameDraft: "",
         activeStreamIdx: 0,
         replayVersion: "v1",
         repos: [],
@@ -2570,7 +2623,8 @@
         invalid_state: "Your sign-in session expired or failed verification. Please try again.",
         token_exchange_failed: "GitHub didn't complete the token exchange. Please try again shortly.",
         missing_token: "GitHub didn't return an access token. Please try again.",
-        user_lookup_failed: "Signed in to GitHub, but failed to fetch your user profile."
+        user_lookup_failed: "Signed in to GitHub, but failed to fetch your user profile.",
+        username_conflict: "That username is already registered with a password account. Sign in with your username and password instead."
       };
 
       (function captureAuthError() {
@@ -3123,13 +3177,14 @@
         ` : "";
 
         if (authed) {
+          const isPw = s.user.auth_provider === "password" && !s.user.has_github;
           signinCardEl.innerHTML = `
             <div>
               <h1 class="signin-title">Signed in as @${esc(s.user.login)}</h1>
-              <p class="signin-copy">Your encrypted session cookie is active. Enter your live workspace to check diffs and manage repository memories.</p>
+              <p class="signin-copy">Your encrypted session cookie is active.${isPw ? " Connect GitHub anytime to check repository diffs." : " Enter your live workspace to check diffs and manage repository memories."}</p>
             </div>
             <div class="signin-status-list">
-              <div class="signin-status-row"><span>GitHub OAuth</span>${chipMarkup("PASS", "pass")}</div>
+              <div class="signin-status-row"><span>Account</span>${chipMarkup(isPw ? "PASSWORD" : "GITHUB", isPw ? "active" : "pass")}</div>
               <div class="signin-status-row"><span>Memory Engine</span>${chipMarkup(memReady ? "PASS" : "WARN", memReady ? "pass" : "warn")}</div>
               <div class="signin-status-row"><span>Session DB</span>${chipMarkup(dbReady ? "PASS" : "WARN", dbReady ? "pass" : "warn")}</div>
             </div>
@@ -3138,45 +3193,68 @@
                 <span>Open live workspace</span>
                 ${SVG.arrowDiagLg}
               </a>
+              ${isPw ? `<a class="btn-square btn-square-ghost" style="width:100%;padding:12px 16px;" href="/api/auth/login">${SVG.github}<span>Connect GitHub</span></a>` : ""}
               <button type="button" class="btn-square btn-square-ghost" style="width:100%;" data-ws-logout>Sign out</button>
             </div>
           `;
           return;
         }
 
+        const isSignup = state.authMode === "signup";
+        const pwReady = Boolean(s && (s.password_auth_configured || s.supabase_configured));
         signinCardEl.innerHTML = `
           <div>
-            <h1 class="signin-title">Sign in to RelayMemory</h1>
-            <p class="signin-copy">Authenticate with GitHub to connect isolated per-repo memory spaces, or open the read-only telemetry dashboard right away.</p>
+            <h1 class="signin-title">${isSignup ? "Create your account" : "Sign in to RelayMemory"}</h1>
+            <p class="signin-copy">${isSignup ? "Save a login securely with salted scrypt hashing in Supabase." : "Sign in with your username and password, or continue with GitHub."}</p>
+          </div>
+          <div class="auth-tabs" role="tablist" aria-label="Authentication mode">
+            <button type="button" role="tab" class="auth-tab" data-auth-mode="login" aria-selected="${!isSignup}">Sign In</button>
+            <button type="button" role="tab" class="auth-tab" data-auth-mode="signup" aria-selected="${isSignup}">Create Account</button>
           </div>
           ${errorMarkup}
-          <div class="signin-status-list">
-            <div class="signin-status-row">
-              <span>OAuth Server</span>
-              ${!s ? chipMarkup("CHECK", "warn") : s.offline ? chipMarkup("OFFLINE", "warn") : oauthReady ? chipMarkup("PASS", "pass") : chipMarkup("SETUP", "warn")}
+          <form class="auth-form" id="auth-password-form" autocomplete="on" novalidate>
+            <div class="ws-field">
+              <label class="ws-label" for="auth-username">Username</label>
+              <input class="ws-input" id="auth-username" name="username" type="text" minlength="3" maxlength="32" autocomplete="username" placeholder="e.g. alex_dev" value="${esc(state.authUserDraft)}" required />
             </div>
-            <div class="signin-status-row">
-              <span>Geniffy Memory</span>
-              ${!s ? chipMarkup("CHECK", "warn") : memReady ? chipMarkup("PASS", "pass") : chipMarkup("WARN", "warn")}
+            ${isSignup ? `
+              <div class="ws-field">
+                <label class="ws-label" for="auth-display-name">Display name (optional)</label>
+                <input class="ws-input" id="auth-display-name" name="display_name" type="text" maxlength="64" autocomplete="name" placeholder="Alex Rivera" value="${esc(state.authNameDraft)}" />
+              </div>
+            ` : ""}
+            <div class="ws-field">
+              <label class="ws-label" for="auth-password">Password</label>
+              <input class="ws-input" id="auth-password" name="password" type="password" minlength="8" maxlength="128" autocomplete="${isSignup ? "new-password" : "current-password"}" placeholder="${isSignup ? "At least 8 characters" : "Enter your password"}" required />
             </div>
-            <div class="signin-status-row">
-              <span>Secret Scrubber</span>
-              ${chipMarkup("PASS", "pass")}
-            </div>
-          </div>
-          <div style="display:flex;flex-direction:column;gap:12px;">
-            <a class="btn-square btn-square-lg" style="width:100%;" href="/api/auth/login">
+            <button type="submit" class="btn-square btn-square-lg" style="width:100%;margin-top:4px;" ${state.authBusy ? "disabled" : ""}>
+              <span>${state.authBusy ? (isSignup ? "Creating account…" : "Signing in…") : (isSignup ? "Create account" : "Sign in")}</span>
+              ${SVG.arrowDiagLg}
+            </button>
+          </form>
+          <div class="signin-divider">or</div>
+          <div style="display:flex;flex-direction:column;gap:10px;">
+            <a class="btn-square btn-square-ghost" style="width:100%;padding:12px 16px;" href="/api/auth/login">
               ${SVG.github}
               <span>Continue with GitHub</span>
             </a>
-            <div class="signin-divider">or</div>
-            <a class="btn-square btn-square-ghost" style="width:100%;padding:12px 16px;" href="#workspace" data-go="app" data-anchor="workspace">
+            <a class="btn-square btn-square-ghost" style="width:100%;padding:10px 14px;font-size:12.5px;" href="#workspace" data-go="app" data-anchor="workspace">
               <span>Enter read-only dashboard</span>
               ${SVG.arrowDiag}
             </a>
           </div>
+          <div class="signin-status-list" style="padding:12px 0 0;border-bottom:0;">
+            <div class="signin-status-row">
+              <span>Password Auth</span>
+              ${!s ? chipMarkup("CHECK", "warn") : s.offline ? chipMarkup("OFFLINE", "warn") : pwReady ? chipMarkup("PASS", "pass") : chipMarkup("SETUP", "warn")}
+            </div>
+            <div class="signin-status-row">
+              <span>GitHub OAuth</span>
+              ${!s ? chipMarkup("CHECK", "warn") : s.offline ? chipMarkup("OFFLINE", "warn") : oauthReady ? chipMarkup("PASS", "pass") : chipMarkup("SETUP", "warn")}
+            </div>
+          </div>
           <p class="helper-line mono" style="font-size:11px;">
-            No browser API keys. OAuth tokens remain encrypted inside an HttpOnly cookie.
+            Passwords are salted &amp; scrypt-hashed server-side. No plaintext passwords ever stored.
           </p>
         `;
       }
@@ -3827,6 +3905,27 @@
         }
 
         const user = s.user;
+        if (user.auth_provider === "password" && !user.has_github) {
+          return `
+            <div class="sheet-body" style="display:flex;flex-direction:column;gap:16px;">
+              <div class="ws-row">
+                <div class="ws-user">
+                  <span>@${esc(user.login)}</span>
+                  ${chipMarkup("PASSWORD", "active")}
+                  ${s.supabase_configured ? chipMarkup("DB SYNCED", "pass") : ""}
+                </div>
+                <div class="btn-row">
+                  <button type="button" class="btn-square btn-square-sm btn-square-ghost" data-ws-logout>Sign out</button>
+                </div>
+              </div>
+              <div class="ws-empty">
+                <strong style="font-size:15px;font-weight:500;">Your RelayMemory account is signed in</strong>
+                <p class="helper-line" style="max-width:48ch;">Connect GitHub to list repositories, scan pull request diffs, and save per-repo memory notes.</p>
+                <a class="btn-square" href="/api/auth/login">${SVG.github}<span>Connect GitHub</span></a>
+              </div>
+            </div>
+          `;
+        }
         const repoOptions = state.repos.map((r) => `<option value="${esc(r.full_name)}" ${state.selectedRepo === r.full_name ? "selected" : ""}>${esc(r.full_name)}${r.private ? " (Private)" : ""}</option>`).join("");
         const activeRepo = state.repos.find((r) => r.full_name === state.selectedRepo);
         const tab = ["check", "note", "memories"].includes(state.wsTab) ? state.wsTab : "check";
@@ -4005,7 +4104,7 @@
           const payload = await res.json();
           state.apiStatus = payload;
           refreshWorkspace();
-          if (payload.authenticated) {
+          if (payload.authenticated && payload.user && payload.user.has_github !== false) {
             await loadUserRepos();
           }
         } catch (_err) {
@@ -4469,6 +4568,77 @@
 
         if (e.target.closest("[data-ws-logout]") && !appEl.contains(e.target)) {
           handleLogout();
+          return;
+        }
+
+        const authModeBtn = e.target.closest("[data-auth-mode]");
+        if (authModeBtn) {
+          state.authMode = authModeBtn.getAttribute("data-auth-mode") === "signup" ? "signup" : "login";
+          state.authError = "";
+          renderSigninCard();
+        }
+      });
+
+      document.addEventListener("input", (e) => {
+        if (!e.target) return;
+        if (e.target.id === "auth-username") state.authUserDraft = e.target.value;
+        else if (e.target.id === "auth-display-name") state.authNameDraft = e.target.value;
+      });
+
+      document.addEventListener("submit", async (e) => {
+        if (!e.target || e.target.id !== "auth-password-form") return;
+        e.preventDefault();
+        if (state.authBusy) return;
+
+        const userEl = document.getElementById("auth-username");
+        const passEl = document.getElementById("auth-password");
+        const nameEl = document.getElementById("auth-display-name");
+        const username = (userEl ? userEl.value : "").trim();
+        const password = passEl ? passEl.value : "";
+        const displayName = nameEl ? nameEl.value.trim() : "";
+
+        if (username.length < 3 || username.length > 32) {
+          state.authError = "Username must be 3 to 32 characters.";
+          renderSigninCard();
+          return;
+        }
+        if (password.length < 8) {
+          state.authError = "Password must be at least 8 characters.";
+          renderSigninCard();
+          return;
+        }
+
+        const endpoint = state.authMode === "signup" ? "/api/auth/signup" : "/api/auth/password-login";
+        const payload = state.authMode === "signup"
+          ? { username, password, display_name: displayName || undefined }
+          : { username, password };
+
+        state.authBusy = true;
+        state.authError = "";
+        renderSigninCard();
+        try {
+          const res = await fetch(endpoint, {
+            method: "POST",
+            credentials: "same-origin",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload)
+          });
+          const body = await parseJsonSafe(res);
+          if (!res.ok) {
+            state.authError = body.detail || `Authentication failed (HTTP ${res.status}).`;
+            return;
+          }
+          state.authUserDraft = "";
+          state.authNameDraft = "";
+          state.authError = "";
+          await fetchApiStatus();
+          setView("app", "workspace");
+          try { window.history.pushState({}, "", "#workspace"); } catch (_err) { /* ignore */ }
+        } catch (_err) {
+          state.authError = "Could not reach the authentication server. Please try again.";
+        } finally {
+          state.authBusy = false;
+          if (state.view === "signin") renderSigninCard();
         }
       });
 

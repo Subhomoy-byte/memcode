@@ -52,7 +52,68 @@ MAX_DIFF_BYTES = 64 * 1024  # 64 KB cap per pasted/fetched diff
 
 _REPO_SEGMENT_RE = re.compile(r"^[A-Za-z0-9_.-]{1,100}$")
 _SAFE_SPACE_RE = re.compile(r"[^a-z0-9_-]+")
+_USERNAME_RE = re.compile(r"^[A-Za-z0-9_.-]{3,32}$")
 _GITHUB_API = "https://api.github.com"
+
+_SCRYPT_N = 16384
+_SCRYPT_R = 8
+_SCRYPT_P = 1
+_SCRYPT_DKLEN = 32
+_MAX_FAILED_LOGINS = 5
+_LOCKOUT_SECONDS = 15 * 60
+
+
+def _hash_password(password: str) -> str:
+    salt = secrets.token_bytes(16)
+    dk = hashlib.scrypt(
+        password.encode("utf-8"),
+        salt=salt,
+        n=_SCRYPT_N,
+        r=_SCRYPT_R,
+        p=_SCRYPT_P,
+        dklen=_SCRYPT_DKLEN,
+    )
+    salt_b64 = base64.b64encode(salt).decode("ascii")
+    dk_b64 = base64.b64encode(dk).decode("ascii")
+    return f"scrypt${_SCRYPT_N}${_SCRYPT_R}${_SCRYPT_P}${salt_b64}${dk_b64}"
+
+
+def _verify_password(password: str, stored_hash: str) -> bool:
+    try:
+        parts = stored_hash.split("$")
+        if len(parts) != 6 or parts[0] != "scrypt":
+            return False
+        n, r, p = int(parts[1]), int(parts[2]), int(parts[3])
+        salt = base64.b64decode(parts[4].encode("ascii"))
+        expected = base64.b64decode(parts[5].encode("ascii"))
+        derived = hashlib.scrypt(
+            password.encode("utf-8"),
+            salt=salt,
+            n=n,
+            r=r,
+            p=p,
+            dklen=len(expected),
+        )
+        return hmac.compare_digest(derived, expected)
+    except Exception:
+        return False
+
+
+_DUMMY_PASSWORD_HASH = _hash_password(secrets.token_urlsafe(24))
+
+
+def _password_auth_configured() -> bool:
+    return _supabase_configured() and bool(os.environ.get("SESSION_SECRET", "").strip())
+
+
+def _parse_iso_ts(value: Optional[str]) -> Optional[float]:
+    if not value:
+        return None
+    try:
+        norm = value.replace("Z", "+00:00")
+        return datetime.fromisoformat(norm).timestamp()
+    except Exception:
+        return None
 
 
 # ---------------------------------------------------------------------------
@@ -268,7 +329,17 @@ async def _require_active_session(request: Request) -> Dict[str, Any]:
     session = _require_session(request)
     jti = str(session.get("jti") or "")
     if jti and await _sb_is_session_revoked(jti):
-        raise HTTPException(status_code=401, detail="Your session has ended. Please sign in with GitHub again.")
+        raise HTTPException(status_code=401, detail="Your session has ended. Please sign in again.")
+    return session
+
+
+async def _require_github_session(request: Request) -> Dict[str, Any]:
+    session = await _require_active_session(request)
+    if not session.get("gh_token"):
+        raise HTTPException(
+            status_code=403,
+            detail="Connect GitHub to access repositories and live diff checks.",
+        )
     return session
 
 
@@ -314,7 +385,14 @@ def _read_session(request: Request) -> Optional[Dict[str, Any]]:
         return None
     if not isinstance(data, dict) or int(data.get("exp") or 0) < int(time.time()):
         return None
-    if not data.get("login") or not data.get("gh_token"):
+    if not data.get("login"):
+        return None
+    provider = str(data.get("auth_provider") or ("github" if data.get("gh_token") else ""))
+    if provider == "password":
+        if not data.get("user_id") or not data.get("jti"):
+            return None
+        return data
+    if not data.get("gh_token"):
         return None
     return data
 
@@ -322,7 +400,7 @@ def _read_session(request: Request) -> Optional[Dict[str, Any]]:
 def _require_session(request: Request) -> Dict[str, Any]:
     session = _read_session(request)
     if not session:
-        raise HTTPException(status_code=401, detail="Please sign in with GitHub first.")
+        raise HTTPException(status_code=401, detail="Please sign in first.")
     return session
 
 
@@ -409,6 +487,12 @@ class InvalidateMemoryRequest(BaseModel):
     reason: str = Field(min_length=3, max_length=1000)
 
 
+class PasswordAuthRequest(BaseModel):
+    username: str = Field(min_length=3, max_length=32)
+    password: str = Field(min_length=8, max_length=128)
+    display_name: Optional[str] = Field(default=None, max_length=64)
+
+
 # ---------------------------------------------------------------------------
 # Static dashboard routes (served directly when Vercel runs FastAPI app)
 # ---------------------------------------------------------------------------
@@ -438,6 +522,19 @@ def serve_hero_image() -> FileResponse:
     return FileResponse(img_path, media_type="image/png")
 
 
+@app.api_route("/favicon.svg", methods=["GET", "HEAD"], include_in_schema=False)
+def serve_favicon() -> FileResponse:
+    icon_path = DASHBOARD_DIR / "favicon.svg"
+    if not icon_path.is_file():
+        raise HTTPException(status_code=404, detail="Favicon not found.")
+    return FileResponse(icon_path, media_type="image/svg+xml")
+
+
+@app.api_route("/favicon.ico", methods=["GET", "HEAD"], include_in_schema=False)
+def serve_favicon_ico() -> RedirectResponse:
+    return RedirectResponse(url="/favicon.svg", status_code=302)
+
+
 # ---------------------------------------------------------------------------
 # Status & OAuth routes
 # ---------------------------------------------------------------------------
@@ -447,13 +544,18 @@ def api_status(request: Request) -> Dict[str, Any]:
     session = _read_session(request)
     user = None
     if session:
+        provider = str(session.get("auth_provider") or ("github" if session.get("gh_token") else "password"))
         user = {
             "login": session["login"],
+            "display_name": session.get("display_name"),
             "avatar_url": session.get("avatar_url"),
             "html_url": session.get("html_url"),
+            "auth_provider": provider,
+            "has_github": bool(session.get("gh_token")),
         }
     return {
         "auth_configured": _auth_configured(),
+        "password_auth_configured": _password_auth_configured(),
         "geniffy_configured": _geniffy_configured(),
         "supabase_configured": _supabase_configured(),
         "missing_env": _missing_env(),
@@ -462,6 +564,273 @@ def api_status(request: Request) -> Dict[str, Any]:
         "user": user,
         "sla": memory.get_health_summary(),
     }
+
+
+def _set_session_cookie(resp: Response, request: Request, payload: Dict[str, Any]) -> None:
+    sealed = _seal_session(payload)
+    resp.set_cookie(
+        key=SESSION_COOKIE,
+        value=sealed,
+        max_age=SESSION_TTL_SECONDS,
+        httponly=True,
+        samesite="lax",
+        secure=_is_secure_request(request),
+        path="/",
+    )
+
+
+async def _sb_has_password_username_conflict(login: str, github_id: int) -> bool:
+    cfg = _supabase_config()
+    if not cfg or not login:
+        return False
+    url, key = cfg
+    try:
+        async with httpx.AsyncClient(timeout=6.0) as client:
+            resp = await client.get(
+                f"{url}/rest/v1/users",
+                params={"select": "id,github_id,auth_provider", "login": f"eq.{login}", "limit": "1"},
+                headers=_supabase_headers(key),
+            )
+        if resp.status_code == 200:
+            rows = resp.json()
+            if isinstance(rows, list) and rows:
+                existing = rows[0]
+                if existing.get("github_id") is None or int(existing["github_id"]) != int(github_id):
+                    return True
+    except Exception:
+        return False
+    return False
+
+
+@app.post("/api/auth/signup")
+async def auth_signup(body: PasswordAuthRequest, request: Request) -> JSONResponse:
+    cfg = _supabase_config()
+    if not cfg or not os.environ.get("SESSION_SECRET", "").strip():
+        raise HTTPException(
+            status_code=503,
+            detail="Username/password signup is not configured yet (requires SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, SESSION_SECRET).",
+        )
+
+    username = body.username.strip()
+    if not _USERNAME_RE.match(username):
+        raise HTTPException(
+            status_code=400,
+            detail="Username must be 3–32 characters using letters, numbers, dots, underscores, or hyphens.",
+        )
+    username_lower = username.lower()
+    password = body.password
+    if not password.strip() or password.strip().lower() == username_lower:
+        raise HTTPException(status_code=400, detail="Choose a stronger password that is different from your username.")
+    display_name = (body.display_name or "").strip() or username
+
+    url, key = cfg
+    pw_hash = _hash_password(password)
+    async with httpx.AsyncClient(timeout=10.0) as client:
+        dup_resp = await client.get(
+            f"{url}/rest/v1/user_credentials",
+            params={"select": "user_id", "username_lower": f"eq.{username_lower}", "limit": "1"},
+            headers=_supabase_headers(key),
+        )
+        if dup_resp.status_code == 200 and dup_resp.json():
+            raise HTTPException(status_code=409, detail="That username is already taken.")
+
+        user_resp = await client.post(
+            f"{url}/rest/v1/users",
+            headers=_supabase_headers(key, prefer="return=representation"),
+            json={
+                "github_id": None,
+                "login": username,
+                "display_name": display_name,
+                "auth_provider": "password",
+                "last_login_at": _iso_now(),
+            },
+        )
+        if user_resp.status_code == 409:
+            raise HTTPException(status_code=409, detail="That username is already taken.")
+        if user_resp.status_code >= 400:
+            raise HTTPException(status_code=502, detail="Could not create your account right now.")
+        user_rows = user_resp.json()
+        if not isinstance(user_rows, list) or not user_rows or not user_rows[0].get("id"):
+            raise HTTPException(status_code=502, detail="Could not initialize your user record.")
+        user_id = str(user_rows[0]["id"])
+
+        cred_resp = await client.post(
+            f"{url}/rest/v1/user_credentials",
+            headers=_supabase_headers(key, prefer="return=minimal"),
+            json={
+                "user_id": user_id,
+                "username_lower": username_lower,
+                "password_hash": pw_hash,
+                "failed_attempts": 0,
+            },
+        )
+        if cred_resp.status_code >= 400:
+            # Roll back orphaned user row if credential creation fails.
+            await client.delete(
+                f"{url}/rest/v1/users",
+                params={"id": f"eq.{user_id}"},
+                headers=_supabase_headers(key, prefer="return=minimal"),
+            )
+            if cred_resp.status_code == 409:
+                raise HTTPException(status_code=409, detail="That username is already taken.")
+            raise HTTPException(status_code=502, detail="Could not save login credentials right now.")
+
+    jti = secrets.token_urlsafe(16)
+    exp_ts = int(time.time()) + SESSION_TTL_SECONDS
+    await _sb_create_session(jti, user_id, exp_ts)
+    await _sb_log_audit(
+        user_id=user_id,
+        action="signup",
+        status_code=201,
+        metadata={"login": username, "auth_provider": "password"},
+    )
+
+    resp = JSONResponse(
+        {
+            "ok": True,
+            "user": {
+                "login": username,
+                "display_name": display_name,
+                "auth_provider": "password",
+                "has_github": False,
+            },
+        },
+        status_code=201,
+    )
+    _set_session_cookie(
+        resp,
+        request,
+        {
+            "login": username,
+            "display_name": display_name,
+            "user_id": user_id,
+            "jti": jti,
+            "auth_provider": "password",
+        },
+    )
+    return resp
+
+
+@app.post("/api/auth/password-login")
+async def auth_password_login(body: PasswordAuthRequest, request: Request) -> JSONResponse:
+    cfg = _supabase_config()
+    if not cfg or not os.environ.get("SESSION_SECRET", "").strip():
+        raise HTTPException(
+            status_code=503,
+            detail="Username/password login is not configured yet (requires SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, SESSION_SECRET).",
+        )
+
+    username_lower = body.username.strip().lower()
+    if not _USERNAME_RE.match(username_lower):
+        _verify_password(body.password, _DUMMY_PASSWORD_HASH)
+        raise HTTPException(status_code=401, detail="Invalid username or password.")
+
+    url, key = cfg
+    async with httpx.AsyncClient(timeout=10.0) as client:
+        cred_resp = await client.get(
+            f"{url}/rest/v1/user_credentials",
+            params={
+                "select": "user_id,username_lower,password_hash,failed_attempts,locked_until",
+                "username_lower": f"eq.{username_lower}",
+                "limit": "1",
+            },
+            headers=_supabase_headers(key),
+        )
+        if cred_resp.status_code >= 400:
+            raise HTTPException(status_code=502, detail="Could not verify login right now.")
+        rows = cred_resp.json()
+        if not isinstance(rows, list) or not rows:
+            _verify_password(body.password, _DUMMY_PASSWORD_HASH)
+            raise HTTPException(status_code=401, detail="Invalid username or password.")
+
+        cred = rows[0]
+        user_id = str(cred.get("user_id") or "")
+        locked_ts = _parse_iso_ts(cred.get("locked_until"))
+        now_ts = time.time()
+        if locked_ts and locked_ts > now_ts:
+            raise HTTPException(
+                status_code=429,
+                detail="Account temporarily locked after too many failed attempts. Please try again later.",
+            )
+
+        stored_hash = str(cred.get("password_hash") or "")
+        if not _verify_password(body.password, stored_hash):
+            new_attempts = int(cred.get("failed_attempts") or 0) + 1
+            patch_data: Dict[str, Any] = {"failed_attempts": new_attempts}
+            if new_attempts >= _MAX_FAILED_LOGINS:
+                patch_data["locked_until"] = datetime.fromtimestamp(
+                    now_ts + _LOCKOUT_SECONDS, tz=timezone.utc
+                ).isoformat()
+            await client.patch(
+                f"{url}/rest/v1/user_credentials",
+                params={"user_id": f"eq.{user_id}"},
+                headers=_supabase_headers(key, prefer="return=minimal"),
+                json=patch_data,
+            )
+            await _sb_log_audit(
+                user_id=user_id,
+                action="password_login_failed",
+                status_code=401,
+                metadata={"attempts": new_attempts, "locked": new_attempts >= _MAX_FAILED_LOGINS},
+            )
+            raise HTTPException(status_code=401, detail="Invalid username or password.")
+
+        await client.patch(
+            f"{url}/rest/v1/user_credentials",
+            params={"user_id": f"eq.{user_id}"},
+            headers=_supabase_headers(key, prefer="return=minimal"),
+            json={"failed_attempts": 0, "locked_until": None},
+        )
+        user_resp = await client.get(
+            f"{url}/rest/v1/users",
+            params={"select": "id,login,display_name,avatar_url,html_url,auth_provider", "id": f"eq.{user_id}", "limit": "1"},
+            headers=_supabase_headers(key),
+        )
+        if user_resp.status_code >= 400 or not user_resp.json():
+            raise HTTPException(status_code=502, detail="Could not load user profile.")
+        user_row = user_resp.json()[0]
+        await client.patch(
+            f"{url}/rest/v1/users",
+            params={"id": f"eq.{user_id}"},
+            headers=_supabase_headers(key, prefer="return=minimal"),
+            json={"last_login_at": _iso_now()},
+        )
+
+    login_name = str(user_row.get("login") or username_lower)
+    display_name = str(user_row.get("display_name") or login_name)
+    jti = secrets.token_urlsafe(16)
+    exp_ts = int(time.time()) + SESSION_TTL_SECONDS
+    await _sb_create_session(jti, user_id, exp_ts)
+    await _sb_log_audit(
+        user_id=user_id,
+        action="password_login",
+        status_code=200,
+        metadata={"login": login_name, "auth_provider": "password"},
+    )
+
+    resp = JSONResponse(
+        {
+            "ok": True,
+            "user": {
+                "login": login_name,
+                "display_name": display_name,
+                "auth_provider": "password",
+                "has_github": False,
+            },
+        }
+    )
+    _set_session_cookie(
+        resp,
+        request,
+        {
+            "login": login_name,
+            "display_name": display_name,
+            "user_id": user_id,
+            "jti": jti,
+            "auth_provider": "password",
+        },
+    )
+    return resp
 
 
 @app.get("/api/auth/login")
@@ -526,6 +895,11 @@ async def auth_callback(request: Request, code: str = "", state: str = "", error
             return RedirectResponse(url="/?auth_error=user_lookup_failed#workspace", status_code=302)
         user_body = user_resp.json()
 
+    gh_login = str(user_body.get("login") or "")
+    gh_id = user_body.get("id")
+    if gh_id is not None and await _sb_has_password_username_conflict(gh_login, int(gh_id)):
+        return RedirectResponse(url="/?auth_error=username_conflict#signin", status_code=302)
+
     user_id = await _sb_upsert_user(user_body)
     jti = secrets.token_urlsafe(16)
     exp_ts = int(time.time()) + SESSION_TTL_SECONDS
@@ -535,27 +909,23 @@ async def auth_callback(request: Request, code: str = "", state: str = "", error
         user_id=user_id,
         action="login",
         status_code=200,
-        metadata={"login": str(user_body.get("login") or "")},
+        metadata={"login": gh_login, "auth_provider": "github"},
     )
 
-    sealed = _seal_session({
-        "login": str(user_body.get("login") or ""),
-        "avatar_url": str(user_body.get("avatar_url") or ""),
-        "html_url": str(user_body.get("html_url") or ""),
-        "gh_token": gh_token,
-        "user_id": user_id,
-        "jti": jti,
-    })
     resp = RedirectResponse(url="/#workspace", status_code=302)
     resp.delete_cookie(OAUTH_STATE_COOKIE, path="/")
-    resp.set_cookie(
-        key=SESSION_COOKIE,
-        value=sealed,
-        max_age=SESSION_TTL_SECONDS,
-        httponly=True,
-        samesite="lax",
-        secure=_is_secure_request(request),
-        path="/",
+    _set_session_cookie(
+        resp,
+        request,
+        {
+            "login": gh_login,
+            "avatar_url": str(user_body.get("avatar_url") or ""),
+            "html_url": str(user_body.get("html_url") or ""),
+            "gh_token": gh_token,
+            "user_id": user_id,
+            "jti": jti,
+            "auth_provider": "github",
+        },
     )
     return resp
 
@@ -585,7 +955,7 @@ async def auth_logout(request: Request) -> JSONResponse:
 
 @app.get("/api/repos")
 async def list_repos(request: Request) -> Dict[str, Any]:
-    session = await _require_active_session(request)
+    session = await _require_github_session(request)
     async with httpx.AsyncClient(timeout=15.0) as client:
         resp = await client.get(
             f"{_GITHUB_API}/user/repos",
@@ -619,7 +989,7 @@ async def list_repos(request: Request) -> Dict[str, Any]:
 
 @app.get("/api/repos/{owner}/{repo}/memories")
 async def repo_memories(owner: str, repo: str, request: Request) -> Dict[str, Any]:
-    session = await _require_active_session(request)
+    session = await _require_github_session(request)
     owner, repo, space_id = _validate_repo(owner, repo)
     repo_meta = await _verify_repo_access(session["gh_token"], owner, repo)
     if not _geniffy_configured():
@@ -656,7 +1026,7 @@ async def repo_memories(owner: str, repo: str, request: Request) -> Dict[str, An
 
 @app.post("/api/repos/{owner}/{repo}/check")
 async def check_repo_diff(owner: str, repo: str, body: CheckDiffRequest, request: Request) -> Dict[str, Any]:
-    session = await _require_active_session(request)
+    session = await _require_github_session(request)
     owner, repo, space_id = _validate_repo(owner, repo)
     repo_meta = await _verify_repo_access(session["gh_token"], owner, repo)
     if not _geniffy_configured():
@@ -730,7 +1100,7 @@ async def check_repo_diff(owner: str, repo: str, body: CheckDiffRequest, request
 
 @app.post("/api/repos/{owner}/{repo}/notes")
 async def save_repo_note(owner: str, repo: str, body: SaveNoteRequest, request: Request) -> Dict[str, Any]:
-    session = await _require_active_session(request)
+    session = await _require_github_session(request)
     owner, repo, space_id = _validate_repo(owner, repo)
     repo_meta = await _verify_repo_access(session["gh_token"], owner, repo)
     if not _geniffy_configured():
@@ -797,7 +1167,7 @@ async def invalidate_repo_memory(
     body: InvalidateMemoryRequest,
     request: Request,
 ) -> Dict[str, Any]:
-    session = await _require_active_session(request)
+    session = await _require_github_session(request)
     owner, repo, space_id = _validate_repo(owner, repo)
     repo_meta = await _verify_repo_access(session["gh_token"], owner, repo)
     if not _geniffy_configured():
