@@ -430,6 +430,14 @@ def serve_dashboard_data() -> FileResponse:
     return FileResponse(data_path, media_type="application/json")
 
 
+@app.api_route("/hero-bg.png", methods=["GET", "HEAD"], include_in_schema=False)
+def serve_hero_image() -> FileResponse:
+    img_path = DASHBOARD_DIR / "hero-bg.png"
+    if not img_path.is_file():
+        raise HTTPException(status_code=404, detail="Hero image not found.")
+    return FileResponse(img_path, media_type="image/png")
+
+
 # ---------------------------------------------------------------------------
 # Status & OAuth routes
 # ---------------------------------------------------------------------------

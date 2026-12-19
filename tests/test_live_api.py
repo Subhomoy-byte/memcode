@@ -44,8 +44,20 @@ def test_dashboard_static_routes_served() -> None:
     assert "application/json" in data.headers["content-type"]
     assert isinstance(data.json(), dict)
 
+    hero = client.get("/hero-bg.png")
+    assert hero.status_code == 200
+    assert "image/png" in hero.headers["content-type"]
+    assert len(hero.content) > 1000
+
+    assert "view-landing" in root.text
+    assert "view-signin" in root.text
+    assert "view-app" in root.text
+    assert "btn-square" in root.text
+    assert "v-chip" in root.text
+
     assert client.head("/").status_code == 200
     assert client.head("/data.json").status_code == 200
+    assert client.head("/hero-bg.png").status_code == 200
     assert client.post("/api/nonexistent").status_code == 404
 
 
