@@ -138,7 +138,7 @@
   function triggerSceneScramble(sceneEl) {
     if (!sceneEl) return;
     sceneEl.querySelectorAll(".scramble-text").forEach((node, idx) => {
-      setTimeout(() => runScramble(node, 880 + idx * 180), idx * 95);
+      setTimeout(() => runScramble(node, 1040 + idx * 190), idx * 110);
     });
   }
 
@@ -678,12 +678,19 @@ python scripts/check_pr.py --diff HEAD~1..HEAD</pre>`
     scrambledFlags.s3 = true;
     scrambledFlags.s4 = true;
   } else {
-    setTimeout(() => {
+    const startHeroScramble = () => {
       if (!scrambledFlags.s1) {
         scrambledFlags.s1 = true;
         triggerSceneScramble(s1);
       }
-    }, 160);
+    };
+    const loaderEl = document.getElementById("mory-loader");
+    if (loaderEl && !loaderEl.classList.contains("is-done") && !reducedMotion) {
+      window.addEventListener("mory:loaded", () => setTimeout(startHeroScramble, 120), { once: true });
+      setTimeout(startHeroScramble, 2700);
+    } else {
+      setTimeout(startHeroScramble, 160);
+    }
   }
 
   function setScene(el, opacity, yPx) {
@@ -692,65 +699,79 @@ python scripts/check_pr.py --diff HEAD~1..HEAD</pre>`
     el.classList.toggle("interactive", opacity > 0.35);
   }
 
+  let lastTickNow = performance.now();
   function tick(now) {
-    const t = now * 0.001;
-    const introRaw = (reducedMotion || forcedP !== null) ? 1 : clamp((now - introStart) / 1850, 0, 1);
+    const dt = clamp((now - lastTickNow) * 0.001, 0, 0.05);
+    lastTickNow = now;
+    const t = reducedMotion ? 0 : now * 0.001;
+    const introRaw = (reducedMotion || forcedP !== null) ? 1 : clamp((now - introStart) / 2150, 0, 1);
     const intro = 1 - Math.pow(1 - introRaw, 3);
-    smoothP = forcedP !== null ? forcedP : lerp(smoothP, targetP, 0.052);
-    sMouseX = lerp(sMouseX, mouseX, 0.05);
-    sMouseY = lerp(sMouseY, mouseY, 0.05);
+
+    if (forcedP !== null || reducedMotion) {
+      smoothP = forcedP !== null ? forcedP : targetP;
+      sMouseX = mouseX;
+      sMouseY = mouseY;
+    } else {
+      // Frame-rate-independent exponential damping for silky, calm scroll motion
+      const scrollBlend = 1 - Math.exp(-2.8 * dt);
+      const mouseBlend = 1 - Math.exp(-2.6 * dt);
+      smoothP = lerp(smoothP, targetP, scrollBlend);
+      if (Math.abs(targetP - smoothP) < 0.00004) smoothP = targetP;
+      sMouseX = lerp(sMouseX, mouseX, mouseBlend);
+      sMouseY = lerp(sMouseY, mouseY, mouseBlend);
+    }
 
     sceneEngine.render(smoothP, t, sMouseX, sMouseY, intro);
 
     navbar.classList.toggle("scrolled", smoothP > 0.04);
-    scrollHint.style.opacity = smoothP < 0.05 ? "1" : "0";
-    progressBar.style.height = (smoothP * 100).toFixed(1) + "%";
+    scrollHint.style.opacity = smoothP < 0.045 ? "1" : "0";
+    progressBar.style.height = (smoothP * 100).toFixed(2) + "%";
 
     // Scene 1: Hero
-    const o1 = 1 - smoothstep(0.11, 0.19, smoothP);
-    setScene(s1, o1, -smoothP * 140);
+    const o1 = 1 - smoothstep(0.11, 0.18, smoothP);
+    setScene(s1, o1, -smoothP * 110);
 
     // Scene 2: About the Platform
-    const o2 = bell(smoothP, 0.21, 0.26, 0.34, 0.40);
-    setScene(s2, o2, lerp(28, -22, clamp((smoothP - 0.21) / 0.19, 0, 1)));
-    if (o2 > 0.25 && !scrambledFlags.s2) {
+    const o2 = bell(smoothP, 0.20, 0.26, 0.34, 0.40);
+    setScene(s2, o2, lerp(22, -18, clamp((smoothP - 0.20) / 0.20, 0, 1)));
+    if (o2 > 0.24 && !scrambledFlags.s2) {
       scrambledFlags.s2 = true;
       triggerSceneScramble(s2);
-    } else if (o2 < 0.04) {
+    } else if (o2 < 0.03) {
       scrambledFlags.s2 = false;
     }
 
     // Scene 3: The Problem
-    const o3 = bell(smoothP, 0.40, 0.44, 0.51, 0.56);
-    const local3 = clamp((smoothP - 0.40) / 0.16, 0, 1);
+    const o3 = bell(smoothP, 0.41, 0.45, 0.51, 0.56);
+    const local3 = clamp((smoothP - 0.41) / 0.15, 0, 1);
     setScene(s3, o3, 0);
     if (problemCopy) {
-      problemCopy.style.transform = `translate3d(0, ${lerp(20, -230, smoothstep(0.32, 0.95, local3)).toFixed(1)}px, 0)`;
+      problemCopy.style.transform = `translate3d(0, ${lerp(18, -185, smoothstep(0.30, 0.96, local3)).toFixed(1)}px, 0)`;
     }
-    if (o3 > 0.25 && !scrambledFlags.s3) {
+    if (o3 > 0.24 && !scrambledFlags.s3) {
       scrambledFlags.s3 = true;
       triggerSceneScramble(s3);
-    } else if (o3 < 0.04) {
+    } else if (o3 < 0.03) {
       scrambledFlags.s3 = false;
     }
 
     // Scene 4: The Solution
-    const o4 = bell(smoothP, 0.57, 0.61, 0.66, 0.72);
-    setScene(s4, o4, lerp(24, -14, clamp((smoothP - 0.57) / 0.15, 0, 1)));
-    if (o4 > 0.25 && !scrambledFlags.s4) {
+    const o4 = bell(smoothP, 0.57, 0.62, 0.66, 0.72);
+    setScene(s4, o4, lerp(20, -12, clamp((smoothP - 0.57) / 0.15, 0, 1)));
+    if (o4 > 0.24 && !scrambledFlags.s4) {
       scrambledFlags.s4 = true;
       triggerSceneScramble(s4);
-    } else if (o4 < 0.04) {
+    } else if (o4 < 0.03) {
       scrambledFlags.s4 = false;
     }
 
     // Scene 6: Rising 3D Dark-Glass Dashboard
-    const dProgress = smoothstep(0.80, 0.95, smoothP);
-    const oDash = smoothstep(0.79, 0.85, smoothP);
+    const dProgress = smoothstep(0.78, 0.96, smoothP);
+    const oDash = smoothstep(0.77, 0.85, smoothP);
     setScene(sDash, oDash, 0);
-    const rotX = lerp(26, 0, dProgress);
-    const sc = lerp(0.84, 1.0, dProgress);
-    const ty = lerp(180, 0, dProgress);
+    const rotX = lerp(20, 0, dProgress);
+    const sc = lerp(0.88, 1.0, dProgress);
+    const ty = lerp(145, 0, dProgress);
     dashWindow.style.transform = `translate3d(0, ${ty.toFixed(1)}px, 0) rotateX(${rotX.toFixed(2)}deg) scale(${sc.toFixed(3)})`;
 
     if (oDash > 0.4) {

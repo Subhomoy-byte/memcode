@@ -100,7 +100,7 @@
         const f = i / (HERO_COUNT - 1);
         const s = (f - 0.5) * 2;
         const absS = Math.abs(s);
-        const wave = Math.sin(t * 0.42 + f * 5.2) * 0.005;
+        const wave = Math.sin(t * 0.28 + f * 5.2) * 0.004;
         const sf = s + wave;
 
         // Clean symmetric reach tapering smoothly at outer edges
@@ -339,7 +339,7 @@
 
       for (let i = 0; i < IRIS_COUNT; i++) {
         const f = i / IRIS_COUNT;
-        const ang = f * Math.PI * 2 + Math.sin(t * 0.3) * 0.015;
+        const ang = f * Math.PI * 2 + Math.sin(t * 0.18) * 0.012;
         const alt = i % 2 === 0 ? 1.0 : 0.76;
         const x0 = cx + Math.cos(ang) * innerR;
         const y0 = cy + Math.sin(ang) * innerR * 0.92;
@@ -383,12 +383,12 @@
       ctx.fillStyle = "#000000";
       ctx.fillRect(0, 0, w, h);
 
-      const aHero = 1 - smoothstep(0.15, 0.22, p);
-      const aSplit = bell(p, 0.16, 0.22, 0.36, 0.42);
-      const aLaser = bell(p, 0.38, 0.43, 0.52, 0.57);
-      const aHyper = bell(p, 0.54, 0.58, 0.67, 0.71);
-      const aRibbon = bell(p, 0.70, 0.73, 0.78, 0.81);
-      const aIris = smoothstep(0.77, 0.82, p);
+      const aHero = 1 - smoothstep(0.14, 0.21, p);
+      const aSplit = bell(p, 0.18, 0.24, 0.35, 0.41);
+      const aLaser = bell(p, 0.39, 0.44, 0.51, 0.56);
+      const aHyper = bell(p, 0.54, 0.59, 0.66, 0.71);
+      const aRibbon = bell(p, 0.69, 0.73, 0.78, 0.81);
+      const aIris = smoothstep(0.77, 0.84, p);
 
       drawHeroPlume(aHero, p, intro == null ? 1 : intro, t, mx, my);
       drawSplitVortex(aSplit, p, t, mx, my);
