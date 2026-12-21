@@ -1560,7 +1560,50 @@ button, input, textarea { font-family: inherit; color: inherit; }
   .footer-links-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 @media (max-width: 640px) {
+  .navbar { height: 64px; padding: 0 16px; }
   .nav-links { display: none; }
+  .nav-cta { height: 34px; padding: 0 14px; font-size: 10.5px; }
+  .brand-word { font-size: 16px; }
+
+  .scene-hero { justify-content: flex-start; align-items: center; padding: 0 18px; }
+  .hero-copy {
+    position: relative;
+    width: 100%;
+    padding: 18px 16px;
+    margin: 0 -16px;
+    background: radial-gradient(ellipse at 50% 50%, rgba(0, 0, 0, 0.72) 0%, rgba(0, 0, 0, 0.44) 62%, rgba(0, 0, 0, 0) 100%);
+    border-radius: 18px;
+  }
+  .hero-title, .scene-hero .display-title { font-size: clamp(30px, 8.8vw, 44px); line-height: 1.06; }
+  .hero-sub { font-size: 14px; line-height: 1.52; }
+  .hero-ctas { gap: 10px; flex-wrap: wrap; }
+  .btn-pill-glow, .btn-ghost-pill { height: 42px; font-size: 11px; }
+
+  .about-copy, .scene-problem, .scene-solution { padding-left: 18px; padding-right: 18px; }
+  .about-copy { margin-top: -12vh; }
+  .display-title-md { font-size: clamp(26px, 7.6vw, 38px); line-height: 1.1; }
+
   .kpi-row, .modules-grid { grid-template-columns: 1fr; }
-  .scene-dashboard { padding: 70px 10px 10px; }
+  .scene-dashboard {
+    align-items: center;
+    padding: 72px 12px 24px;
+  }
+  .app-shot-window {
+    width: 100%;
+    max-width: 100%;
+    border-radius: 14px;
+  }
+  .pricing-band { padding: 72px 16px 64px; }
+  .pricing-title { font-size: clamp(28px, 8vw, 40px); }
+  .pricing-card { padding: 24px 18px; }
+  .site-footer { padding: 48px 18px 28px; }
+  .footer-cta-band { padding: 32px 20px; }
+  .footer-watermark { font-size: clamp(64px, 22vw, 140px); }
+}
+
+@media (max-width: 480px) {
+  .footer-links-grid { grid-template-columns: 1fr; gap: 24px; }
+  .hero-ctas { flex-direction: column; align-items: stretch; }
+  .btn-pill-glow, .btn-ghost-pill { justify-content: center; width: 100%; }
+  .btn-pill-glow { padding-right: 8px; }
 }
