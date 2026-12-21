@@ -33,17 +33,41 @@ def test_dashboard_static_routes_served() -> None:
     root = client.get("/")
     assert root.status_code == 200
     assert "text/html" in root.headers["content-type"]
-    assert "MEMcode" in root.text
+    assert "mory" in root.text
+    assert "pricing" in root.text
 
     index = client.get("/index.html")
     assert index.status_code == 200
     assert "text/html" in index.headers["content-type"]
+
+    app_page = client.get("/app.html")
+    assert app_page.status_code == 200
+    assert "text/html" in app_page.headers["content-type"]
 
     privacy = client.get("/privacy")
     assert privacy.status_code == 200
     assert "text/html" in privacy.headers["content-type"]
     assert "Privacy Policy" in privacy.text
     assert client.head("/privacy").status_code == 200
+
+    docs_page = client.get("/docs.html")
+    assert docs_page.status_code == 200
+    assert "text/html" in docs_page.headers["content-type"]
+    assert "mory Technical Reference" in docs_page.text
+
+    for path, ctype in (
+        ("/styles.css", "text/css"),
+        ("/docs.css", "text/css"),
+        ("/app.js", "javascript"),
+        ("/scene.js", "javascript"),
+        ("/docs.js", "javascript"),
+        ("/mory-logo.svg", "image/svg+xml"),
+        ("/dashboard-preview.png", "image/png"),
+    ):
+        resp = client.get(path)
+        assert resp.status_code == 200, path
+        assert ctype in resp.headers["content-type"], path
+        assert client.head(path).status_code == 200, path
 
     data = client.get("/data.json")
     assert data.status_code == 200
@@ -55,13 +79,15 @@ def test_dashboard_static_routes_served() -> None:
     assert "image/png" in hero.headers["content-type"]
     assert len(hero.content) > 1000
 
-    assert "view-landing" in root.text
-    assert "view-signin" in root.text
-    assert "view-app" in root.text
-    assert "btn-square" in root.text
-    assert "v-chip" in root.text
+    assert "view-landing" in app_page.text
+    assert "view-signin" in app_page.text
+    assert "view-app" in app_page.text
+    assert "btn-square" in app_page.text
+    assert "v-chip" in app_page.text
 
     assert client.head("/").status_code == 200
+    assert client.head("/app.html").status_code == 200
+    assert client.head("/docs.html").status_code == 200
     assert client.head("/data.json").status_code == 200
     assert client.head("/hero-bg.png").status_code == 200
 
@@ -663,7 +689,7 @@ def test_import_repo_and_export_memory_formats(monkeypatch: pytest.MonkeyPatch) 
 
 def test_dashboard_includes_import_git_and_connect_agents_controls() -> None:
     client = TestClient(live_api.app)
-    html = client.get("/").text
+    html = client.get("/app.html").text
     for marker in (
         "ws-import-input",
         "data-ws-import-repo",
@@ -675,6 +701,6 @@ def test_dashboard_includes_import_git_and_connect_agents_controls() -> None:
         "data-ws-dl-export",
         "data-ws-save-handoff",
         'id="how-geniffy"',
-        "How Geniffy works inside MEMcode",
+        "How Geniffy works inside mory",
     ):
         assert marker in html

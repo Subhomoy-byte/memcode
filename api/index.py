@@ -637,38 +637,78 @@ class PasswordAuthRequest(BaseModel):
 # Static dashboard routes (served directly when Vercel runs FastAPI app)
 # ---------------------------------------------------------------------------
 
+def _serve_dashboard_file(filename: str, media_type: str) -> FileResponse:
+    file_path = (DASHBOARD_DIR / filename).resolve()
+    if file_path.parent != DASHBOARD_DIR.resolve() or not file_path.is_file():
+        raise HTTPException(status_code=404, detail=f"{filename} not found.")
+    return FileResponse(file_path, media_type=media_type)
+
+
 @app.api_route("/", methods=["GET", "HEAD"], include_in_schema=False)
 @app.api_route("/index.html", methods=["GET", "HEAD"], include_in_schema=False)
-@app.api_route("/privacy", methods=["GET", "HEAD"], include_in_schema=False)
 def serve_dashboard_index() -> FileResponse:
-    index_path = DASHBOARD_DIR / "index.html"
-    if not index_path.is_file():
-        raise HTTPException(status_code=404, detail="Dashboard index not found.")
-    return FileResponse(index_path, media_type="text/html; charset=utf-8")
+    return _serve_dashboard_file("index.html", "text/html; charset=utf-8")
+
+
+@app.api_route("/app.html", methods=["GET", "HEAD"], include_in_schema=False)
+@app.api_route("/privacy", methods=["GET", "HEAD"], include_in_schema=False)
+def serve_dashboard_app() -> FileResponse:
+    return _serve_dashboard_file("app.html", "text/html; charset=utf-8")
+
+
+@app.api_route("/docs.html", methods=["GET", "HEAD"], include_in_schema=False)
+def serve_dashboard_docs() -> FileResponse:
+    return _serve_dashboard_file("docs.html", "text/html; charset=utf-8")
+
+
+@app.api_route("/styles.css", methods=["GET", "HEAD"], include_in_schema=False)
+def serve_styles_css() -> FileResponse:
+    return _serve_dashboard_file("styles.css", "text/css; charset=utf-8")
+
+
+@app.api_route("/docs.css", methods=["GET", "HEAD"], include_in_schema=False)
+def serve_docs_css() -> FileResponse:
+    return _serve_dashboard_file("docs.css", "text/css; charset=utf-8")
+
+
+@app.api_route("/app.js", methods=["GET", "HEAD"], include_in_schema=False)
+def serve_app_js() -> FileResponse:
+    return _serve_dashboard_file("app.js", "application/javascript; charset=utf-8")
+
+
+@app.api_route("/scene.js", methods=["GET", "HEAD"], include_in_schema=False)
+def serve_scene_js() -> FileResponse:
+    return _serve_dashboard_file("scene.js", "application/javascript; charset=utf-8")
+
+
+@app.api_route("/docs.js", methods=["GET", "HEAD"], include_in_schema=False)
+def serve_docs_js() -> FileResponse:
+    return _serve_dashboard_file("docs.js", "application/javascript; charset=utf-8")
+
+
+@app.api_route("/mory-logo.svg", methods=["GET", "HEAD"], include_in_schema=False)
+def serve_mory_logo() -> FileResponse:
+    return _serve_dashboard_file("mory-logo.svg", "image/svg+xml")
+
+
+@app.api_route("/dashboard-preview.png", methods=["GET", "HEAD"], include_in_schema=False)
+def serve_dashboard_preview() -> FileResponse:
+    return _serve_dashboard_file("dashboard-preview.png", "image/png")
 
 
 @app.api_route("/data.json", methods=["GET", "HEAD"], include_in_schema=False)
 def serve_dashboard_data() -> FileResponse:
-    data_path = DASHBOARD_DIR / "data.json"
-    if not data_path.is_file():
-        raise HTTPException(status_code=404, detail="Dashboard data not found.")
-    return FileResponse(data_path, media_type="application/json")
+    return _serve_dashboard_file("data.json", "application/json")
 
 
 @app.api_route("/hero-bg.png", methods=["GET", "HEAD"], include_in_schema=False)
 def serve_hero_image() -> FileResponse:
-    img_path = DASHBOARD_DIR / "hero-bg.png"
-    if not img_path.is_file():
-        raise HTTPException(status_code=404, detail="Hero image not found.")
-    return FileResponse(img_path, media_type="image/png")
+    return _serve_dashboard_file("hero-bg.png", "image/png")
 
 
 @app.api_route("/favicon.svg", methods=["GET", "HEAD"], include_in_schema=False)
 def serve_favicon() -> FileResponse:
-    icon_path = DASHBOARD_DIR / "favicon.svg"
-    if not icon_path.is_file():
-        raise HTTPException(status_code=404, detail="Favicon not found.")
-    return FileResponse(icon_path, media_type="image/svg+xml")
+    return _serve_dashboard_file("favicon.svg", "image/svg+xml")
 
 
 @app.api_route("/favicon.ico", methods=["GET", "HEAD"], include_in_schema=False)

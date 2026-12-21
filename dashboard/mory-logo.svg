@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" fill="none">
+  <!-- Top rounded chevron V -->
+  <path d="M23.5 16C16.6 16 11 21.6 11 28.5V31.5C11 33.8 11.9 36 13.5 37.6L40.8 64.9C45.9 70 54.1 70 59.2 64.9L86.5 37.6C88.1 36 89 33.8 89 31.5V28.5C89 21.6 83.4 16 76.5 16C73 16 69.7 17.4 67.2 19.9L50 37.1L32.8 19.9C30.3 17.4 27 16 23.5 16Z" fill="currentColor"/>
+  <!-- Bottom-left rounded teardrop lobe with parallel 45-degree cut -->
+  <path d="M11 49.5V71.5C11 78.4 16.6 84 23.5 84C30.4 84 36 78.4 36 71.5C36 69.5 35.2 67.6 33.8 66.2L15.4 47.8C13.2 45.6 11 46.8 11 49.5Z" fill="currentColor"/>
+  <!-- Bottom-right rounded teardrop lobe with parallel 45-degree cut -->
+  <path d="M89 49.5V71.5C89 78.4 83.4 84 76.5 84C69.6 84 64 78.4 64 71.5C64 69.5 64.8 67.6 66.2 66.2L84.6 47.8C86.8 45.6 89 46.8 89 49.5Z" fill="currentColor"/>
+</svg>
