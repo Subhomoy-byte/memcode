@@ -6958,46 +6958,7 @@
         state.stageIndex = currentIdx >= 0 ? currentIdx : 0;
         const handoff = lc.handoff || {};
 
-        const rbac = data.rbac_preview || {};
-        const tiers = Array.isArray(rbac.tiers) ? rbac.tiers : [];
-        const roles = Array.isArray(rbac.roles) ? rbac.roles : [];
-
-        const activityEntries = [
-          ...state.repoMemories.slice(0, 2).map((m) => {
-            const k = String((m.labels && m.labels.kind) || m.kind || "MEM").toUpperCase();
-            return {
-              mono: k.slice(0, 2),
-              mc: k.includes("DEAD") ? "m-coral" : k.includes("HAND") ? "m-purple" : "m-teal",
-              time: state.selectedRepo || "live repo",
-              title: String(m.text || "Saved repo memory").slice(0, 74),
-              pill: k.includes("DEAD") ? "Dead End" : k.includes("HAND") ? "Handoff" : "Live",
-              pc: k.includes("DEAD") ? "is-rose" : k.includes("HAND") ? "is-violet" : "is-green"
-            };
-          }),
-          { mono: "WV", mc: "m-teal", time: `commit ${data.commit_hash || "—"} · exit 0`, title: "working_v1 passed python -m pytest -q", pill: "Verified", pc: "is-green" },
-          ...deadEnds.map((de, idx) => ({
-            mono: `D${idx + 1}`,
-            mc: idx === 0 ? "m-dark" : "m-blue",
-            time: `dead end · ${de.estimated_tokens ? fmtInt(de.estimated_tokens) + " tok" : "logged"}`,
-            title: de.summary || de.title || "Dead end recorded",
-            pill: "Dead End",
-            pc: "is-rose"
-          })),
-          { mono: "HO", mc: "m-purple", time: "done / next / broken", title: "Structured session handoff ready for next agent", pill: "Handoff", pc: "is-violet" },
-          { mono: "AU", mc: "m-coral", time: `${(data.audit && data.audit.total_requests) || 0} responses`, title: `X-Request-ID audit provenance captured (${clean ? "0 leaks" : "redacted"})`, pill: clean ? "Audited" : "Redacted", pc: clean ? "is-green" : "is-amber" }
-        ].slice(0, 6);
-
-        const miniNotes = [
-          { icon: "⊘", title: "Dead-End Graveyard", sub: `${deadEnds.length} failed attempts blocked from repeat loops`, time: data.commit_hash || "—", target: "dead-ends" },
-          { icon: "⇄", title: "Session Handoff Note", sub: handoff.note ? "done / next / broken context captured" : "Save handoff inside Connect Agents", time: "handoff", target: "lifecycle" },
-          { icon: "▤", title: "Agent Protocol Rules", sub: "Cursor, Claude Code, Antigravity & Copilot packs", time: "rules", target: "workspace" },
-          { icon: "✓", title: "Safety & Audit Log", sub: `${(data.audit && data.audit.total_requests) || 0} traced requests · ${clean ? "0 secret leaks" : "redacted"}`, time: "live", target: "audit" }
-        ];
-
         const authedUser = state.apiStatus && state.apiStatus.authenticated && state.apiStatus.user ? state.apiStatus.user : null;
-        const hrNow = new Date().getHours();
-        const salutation = hrNow < 12 ? "Good morning" : hrNow < 18 ? "Good afternoon" : "Good evening";
-        const greetingTitle = authedUser ? `${salutation}, ${authedUser.name || authedUser.login}` : "mory Command Centre";
         const baseSteps = Number(base.steps_taken) || 0;
         const baseElapsed = base.elapsed_seconds != null ? `${Number(base.elapsed_seconds).toFixed(1)}s` : "—";
         const auditCount = (data.audit && data.audit.total_requests) || 0;
@@ -7011,7 +6972,6 @@
         const donutCirc = 2 * Math.PI * donutR;
         const donutDash = ((donutPct / 100) * donutCirc).toFixed(1);
         const activeSpaceLabel = state.selectedRepo || data.team_id || "team_relaymemory";
-        const activeHolder = authedUser ? (authedUser.name || authedUser.login) : "Guest Snapshot";
 
         const dbOps = [
           { badge: "W", cls: "is-green", title: "working_v1 · pytest passed", meta: `exit 0 · ${data.commit_hash || "—"}`, val: `${fmtInt(fixTok) || "—"} tok`, target: "lifecycle" },
