@@ -9190,37 +9190,7 @@
               </div>
               <div class="btn-row" style="align-items:center;gap:14px;">
                 ${chipMarkup(clean ? "0 LEAKS" : "REDACTED", clean ? "pass" : "warn")}
-                <div class="csv-folder-wrap">
-                  <div class="csv-folder-stage" id="csv-folder-stage">
-                    <div class="csv-paper p0" data-csv-paper aria-hidden="true">
-                      <div class="csv-paper-lines">
-                        <span style="width:90%"></span>
-                        <span style="width:65%"></span>
-                        <span style="width:80%"></span>
-                      </div>
-                    </div>
-                    <div class="csv-paper p1" data-csv-paper aria-hidden="true">
-                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#2c8a47" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
-                      <span style="font-size:7px;color:#2c8a47;">CLEAN</span>
-                    </div>
-                    <button type="button" class="csv-paper p2" data-csv-paper data-export-csv title="Download memcode-activity-log.csv" aria-label="Download activity log CSV">
-                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#121212" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M5 21h14"/></svg>
-                      <span style="font-size:8px;letter-spacing:0.06em;">.CSV</span>
-                    </button>
-                    <button type="button" class="csv-folder-btn" data-csv-folder-toggle aria-expanded="false" aria-label="Toggle Export CSV folder">
-                      <span class="csv-folder-back">
-                        <span class="csv-folder-tab"></span>
-                        <span class="csv-folder-flap is-left"></span>
-                        <span class="csv-folder-flap is-right"></span>
-                        <span class="csv-folder-label">CSV</span>
-                      </span>
-                    </button>
-                  </div>
-                  <div class="csv-folder-caption">
-                    <strong>Export CSV</strong>
-                    <span id="csv-folder-status">Click folder</span>
-                  </div>
-                </div>
+                <button type="button" class="btn-square btn-square-sm btn-square-ghost" data-export-csv aria-label="Export activity log CSV">Export CSV</button>
               </div>
             </div>
             <div class="toolbar">
@@ -10068,24 +10038,6 @@
           if (tbody) tbody.innerHTML = auditRowsMarkup();
           return;
         }
-        if (e.target.closest("[data-csv-folder-toggle]")) {
-          const stage = document.getElementById("csv-folder-stage");
-          const btn = e.target.closest("[data-csv-folder-toggle]");
-          const status = document.getElementById("csv-folder-status");
-          if (stage && btn) {
-            const open = stage.classList.toggle("is-open");
-            btn.setAttribute("aria-expanded", String(open));
-            if (status) status.textContent = open ? "Click .CSV" : "Click folder";
-            if (!open) {
-              stage.querySelectorAll("[data-csv-paper]").forEach((p) => {
-                p.style.setProperty("--dx", "0px");
-                p.style.setProperty("--dy", "0px");
-                p.style.setProperty("--ps", "1");
-              });
-            }
-          }
-          return;
-        }
         if (e.target.closest("[data-export-csv]") && state.data) {
           const rows = filteredAuditRows();
           const csv = [
@@ -10102,13 +10054,11 @@
           a.click();
           a.remove();
           URL.revokeObjectURL(url);
-          const status = document.getElementById("csv-folder-status");
-          if (status) {
-            status.textContent = "Downloaded!";
-            setTimeout(() => {
-              const stage = document.getElementById("csv-folder-stage");
-              status.textContent = stage && stage.classList.contains("is-open") ? "Click .CSV" : "Click folder";
-            }, 1500);
+          const btn = e.target.closest("[data-export-csv]");
+          if (btn) {
+            const prev = btn.textContent;
+            btn.textContent = "Downloaded!";
+            setTimeout(() => { btn.textContent = prev || "Export CSV"; }, 1400);
           }
           return;
         }
@@ -10191,27 +10141,6 @@
         const series = buildChartSeries();
         const readout = document.getElementById("chart-readout-text");
         if (readout && series[idx]) readout.textContent = series[idx].detail;
-      });
-
-      appEl.addEventListener("mousemove", (e) => {
-        const paper = e.target.closest("[data-csv-paper]");
-        if (!paper) return;
-        const stage = document.getElementById("csv-folder-stage");
-        if (!stage || !stage.classList.contains("is-open")) return;
-        const rect = paper.getBoundingClientRect();
-        const dx = (e.clientX - (rect.left + rect.width / 2)) * 0.22;
-        const dy = (e.clientY - (rect.top + rect.height / 2)) * 0.22;
-        paper.style.setProperty("--dx", `${dx.toFixed(1)}px`);
-        paper.style.setProperty("--dy", `${dy.toFixed(1)}px`);
-        paper.style.setProperty("--ps", "1.1");
-      });
-
-      appEl.addEventListener("mouseout", (e) => {
-        const paper = e.target.closest("[data-csv-paper]");
-        if (!paper) return;
-        paper.style.setProperty("--dx", "0px");
-        paper.style.setProperty("--dy", "0px");
-        paper.style.setProperty("--ps", "1");
       });
 
       appEl.addEventListener("focusin", (e) => {
