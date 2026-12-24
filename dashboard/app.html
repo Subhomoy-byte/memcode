@@ -526,15 +526,6 @@
       z-index: 0;
     }
 
-    .hero-img {
-      width: 100%;
-      height: 100%;
-      object-fit: cover;
-      object-position: center 35%;
-      display: block;
-      filter: contrast(1.04) brightness(0.92);
-    }
-
     .hero-glow {
       position: absolute;
       inset: 0;
@@ -1303,24 +1294,6 @@
       opacity: 0.35;
     }
 
-    .signin-tubes-hint {
-      position: absolute;
-      bottom: 24px;
-      left: 50%;
-      transform: translateX(-50%);
-      z-index: 2;
-      pointer-events: none;
-      font-family: var(--font-mono);
-      font-size: 11px;
-      letter-spacing: 0.1em;
-      text-transform: uppercase;
-      color: rgba(237, 237, 237, 0.56);
-      white-space: nowrap;
-      opacity: 0;
-      transition: opacity 500ms var(--ease);
-      text-shadow: 0 2px 12px rgba(0, 0, 0, 0.9);
-    }
-
     .signin-shell.is-tubes-ready .signin-tubes-hint {
       opacity: 1;
     }
@@ -1393,28 +1366,6 @@
       flex: 1;
       height: 1px;
       background: var(--ring-faint);
-    }
-
-    .auth-tabs {
-      display: grid;
-      grid-template-columns: 1fr 1fr;
-      border: 1px solid var(--ring);
-    }
-
-    .auth-tab {
-      appearance: none;
-      border: 0;
-      border-right: 1px solid var(--ring);
-      background: transparent;
-      color: var(--ink-muted);
-      font-family: var(--font-mono);
-      font-size: 12px;
-      text-transform: uppercase;
-      letter-spacing: 0.05em;
-      padding: 10px 12px;
-      cursor: pointer;
-      border-radius: 0px;
-      transition: background 140ms var(--ease), color 140ms var(--ease);
     }
 
     .auth-tab:last-child { border-right: 0; }
@@ -2630,7 +2581,6 @@
       .bar-row { grid-template-columns: 80px 1fr 74px; }
       .btn-square-lg { font-size: 16px; padding: 12px 16px; }
       .signin-card { padding: 32px 24px; }
-      .signin-tubes-hint { display: none; }
       .warn-dock { right: 12px; bottom: 12px; }
       #topbar-status .v-chip { display: none; }
     }
@@ -3024,12 +2974,6 @@
     #view-app .step-dot.is-completed { background: #ecfdf5; border-color: #86efac; color: #047857; }
     #view-app .step-dot.is-current { background: #eef6ff; border-color: #93c5fd; color: #1d4ed8; }
     #view-app .step-dot.is-invalidated { background: #fff1f2; border-color: #fda4af; color: #be123c; }
-    #view-app .guide-step {
-      background: #ffffff;
-      border-color: #efefeb;
-      color: #181816;
-    }
-    #view-app .guide-step h3 { color: #141413; }
     #view-app .guide-cmd {
       background: #f6f6f2;
       border-color: #e4e4de;
@@ -3683,13 +3627,10 @@
       .db-search-input { height: 36px; font-size: 12.5px; padding: 0 36px 0 12px; }
       .db-topbar-right { gap: 6px; }
       .db-top-icon, .db-top-avatar { width: 34px; height: 34px; }
-      .db-features-grid { grid-template-columns: 1fr !important; }
       .db-op-title { font-size: 13px; }
-      .db-op-amount { font-size: 12.5px; }
     }
     @media (max-width: 390px) {
       .db-quick-grid { grid-template-columns: 1fr !important; }
-      .db-obsidian-card, .db-card-dark { padding: 16px 14px !important; }
     }
 
     /* =====================================================================
@@ -6993,7 +6934,7 @@
             <div class="db-home-left">
               <div class="db-top-cards-row">
                 <div>
-                  <div class="db-sec-head"><h1 class="db-sec-title" id="lm-greeting">Dashboard</h1></div>
+                  <div class="db-sec-head"><h1 class="db-sec-title">Dashboard</h1></div>
                   <a class="db-space-card" href="#workspace">
                     <div class="db-space-top">
                       <span class="db-space-badge"><span class="db-space-dot"></span>${authedUser ? "Connected Space" : "Geniffy Space"}</span>
