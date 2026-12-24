@@ -31,9 +31,9 @@
 | | |
 | --- | --- |
 | Live Dashboard (Vercel) | **<https://memcode-omega.vercel.app/>** *(static read-only UI, zero browser API keys)* |
-| Video (3 minutes) | `<link>` |
+| Video (3 minutes) | Pending upload |
 | Live app / CLI | [scripts/compare_runs.py](scripts/compare_runs.py) · [scripts/check_pr.py](scripts/check_pr.py) |
-| Slides (PDF) | [docs/slides.pdf](docs/slides.pdf) |
+| Slides (PDF) | Pending upload |
 | Knowledge Graph | [graphify-out/graph.html](graphify-out/graph.html) · [GRAPH_REPORT.md](graphify-out/GRAPH_REPORT.md) |
 | Problem statement | PS-05 · Shared Memory for Coding Agents ([all statements](https://www.buildathon.studio1hq.com/problem-statements)) |
 
@@ -85,7 +85,7 @@ flowchart LR
   LOG --> OPS["scripts/ops_maintenance.py (Daily GitHub Action)"]
   MET --> OPS
   EXP --> DATA["dashboard/data.json (secret-scanned)"]
-  DATA --> UI["dashboard/index.html (memcode-omega.vercel.app)"]
+  DATA --> UI["dashboard/app.html (memcode-omega.vercel.app)"]
   OPS --> BKP["Sanitized Backups (30-day artifact)"]
 ```
 
@@ -268,8 +268,14 @@ memcode/
 ├── memory.py                         # ONLY file importing Geniffy + all guardrails & observability
 ├── .github/workflows/
 │   └── ops-backup.yml                # Daily free-tier test, backup, prune & health workflow
+├── api/
+│   └── index.py                      # FastAPI backend (OAuth, password auth, live API & static serving)
+├── supabase/migrations/              # RLS-locked Postgres schema (users, repos, sessions, audit)
 ├── dashboard/
-│   ├── index.html                    # Self-contained matte UI + warning popup (~15.9 KB gzipped)
+│   ├── index.html                    # Scroll-choreographed landing page & pricing
+│   ├── app.html                      # Authenticated dashboard, workspace, sign-in & privacy UI
+│   ├── docs.html                     # Documentation site
+│   ├── styles.css / app.js / scene.js / docs.css / docs.js
 │   └── data.json                     # Secret-scanned read-only snapshot
 ├── demo-app/
 │   ├── config.py                     # CANONICAL_MODE (v1 -> v2) & MEMCODE_STRATEGY config
