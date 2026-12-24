@@ -6789,79 +6789,11 @@
 
       function renderLmChrome() {
         const d = state.data || {};
-        const base = d.baseline || {};
-        const deadEnds = Array.isArray(d.dead_end_graveyard) ? d.dead_end_graveyard : [];
         const audit = d.audit || {};
         const scrubber = audit.secret_scrubber || {};
         const clean = !scrubber.export_scrub_findings;
         const s = state.apiStatus || {};
         const authed = Boolean(s.authenticated && s.user);
-        const roi = d.roi || {};
-
-        const dateEl = document.getElementById("lm-topbar-date");
-        if (dateEl) {
-          try {
-            const label = new Date().toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" });
-            dateEl.textContent = `${label} · mory Workspace`;
-          } catch (_err) {
-            dateEl.textContent = "mory Workspace";
-          }
-        }
-        const commitEl = document.getElementById("lm-topbar-commit");
-        if (commitEl) commitEl.textContent = d.commit_hash || "—";
-
-        const setCount = (id, val) => {
-          const el = document.getElementById(id);
-          if (el) el.textContent = String(val);
-        };
-        setCount("lm-count-repos", state.repos.length || (state.repoMemories.length ? state.repoMemories.length : 0));
-        setCount("lm-count-steps", base.steps_taken != null ? base.steps_taken : 0);
-        setCount("lm-count-dead", deadEnds.length);
-        setCount("lm-count-audit", audit.total_requests != null ? audit.total_requests : 0);
-
-        const activeListEl = document.getElementById("lm-active-list");
-        if (activeListEl) {
-          const liveItems = state.repoMemories.slice(0, 4).map((m) => {
-            const kind = String((m.labels && m.labels.kind) || m.kind || "MEM").toUpperCase();
-            const mono = kind.slice(0, 2);
-            const cls = kind.includes("DEAD") ? "m-coral" : kind.includes("HAND") ? "m-purple" : "m-teal";
-            return { mono, cls, title: String(m.text || "Saved memory").slice(0, 42), target: "workspace" };
-          });
-          const fallbackItems = [
-            ...deadEnds.slice(0, 2).map((de, idx) => ({
-              mono: `D${idx + 1}`,
-              cls: idx === 0 ? "m-dark" : "m-slate",
-              title: de.summary || de.title || "Dead end logged",
-              target: "dead-ends"
-            })),
-            { mono: "HO", cls: "m-purple", title: "Session handoff protocol", target: "lifecycle" }
-          ];
-          const items = liveItems.length ? liveItems : fallbackItems;
-          activeListEl.innerHTML = items.map((it) => `
-            <button type="button" class="lm-space-item" data-lm-nav="${esc(it.target)}">
-              <span class="lm-mono-sq ${it.cls}">${esc(it.mono)}</span>
-              <span class="lm-space-title">${esc(it.title)}</span>
-            </button>
-          `).join("");
-        }
-
-        const usageTitle = document.getElementById("lm-usage-title");
-        const usageSub = document.getElementById("lm-usage-sub");
-        const usageCta = document.getElementById("lm-usage-cta");
-        if (usageTitle) usageTitle.textContent = clean ? `${audit.total_requests || 0} Audited · 0 Leaks` : `${audit.total_requests || 0} Audited · Redacted`;
-        if (usageSub) usageSub.textContent = roi.status === "complete" ? "Baseline + Memory-On verified" : "Awaiting metrics/memory_on.json";
-        if (usageCta) {
-          usageCta.textContent = authed ? "Connect Agents" : "Sign in with GitHub";
-          if (authed) {
-            usageCta.setAttribute("href", "#workspace");
-            usageCta.setAttribute("data-lm-jump-agents", "1");
-            usageCta.removeAttribute("data-go");
-          } else {
-            usageCta.setAttribute("href", "#signin");
-            usageCta.setAttribute("data-go", "signin");
-            usageCta.removeAttribute("data-lm-jump-agents");
-          }
-        }
 
         const uAvatar = document.getElementById("lm-user-avatar");
         const uName = document.getElementById("lm-user-name");
@@ -6889,70 +6821,12 @@
           if (uName) uName.textContent = "mory";
           if (uRole) uRole.textContent = clean ? "0 leaks · Geniffy" : "Redacted · Geniffy";
           if (uAction) {
-            uAction.setAttribute("href", "#signin");
-            uAction.setAttribute("data-go", "signin");
+            uAction.setAttribute("href", "index.html");
             uAction.removeAttribute("data-lm-signout");
-            uAction.setAttribute("title", "Sign in");
-            uAction.setAttribute("aria-label", "Sign in");
+            uAction.setAttribute("title", "Back to website");
+            uAction.setAttribute("aria-label", "Back to website");
           }
         }
-
-        const sumEl = document.getElementById("lm-ai-summary");
-        if (sumEl) {
-          const activeRepoText = state.selectedRepo ? ` Active repo: <code>${esc(state.selectedRepo)}</code> (${state.repoMemories.length} live memories).` : "";
-          const roiText = roi.status === "complete"
-            ? `Verified deltas are loaded from both runs.`
-            : `<code>metrics/memory_on.json</code> is not recorded yet, so savings remain blank.`;
-          sumEl.innerHTML = `Baseline recorded <strong>${esc(String(base.steps_taken ?? "—"))}</strong> steps and <strong>${esc(String(deadEnds.length))}</strong> dead ends across ~${esc(fmtInt(base.estimated_tokens) || "—")} tokens (${esc(d.commit_hash || "—")}). ${roiText}${activeRepoText}`;
-        }
-
-        const insEl = document.getElementById("lm-ai-insights");
-        if (insEl) {
-          insEl.innerHTML = [
-            { ic: "⊘", text: `${deadEnds.length} dead ends logged to prevent repeat failed pytest runs.` },
-            { ic: "✓", text: `Proof-gate requires strict integer exit_code == 0 for working fixes.` },
-            { ic: "🛡", text: `${audit.total_requests || 0} API responses audited with ${clean ? "0 secret leaks" : "active redaction"}.` }
-          ].map((row) => `
-            <div class="lm-ai-insight-row">
-              <span class="lm-ai-insight-ic" aria-hidden="true">${row.ic}</span>
-              <p>${esc(row.text)}</p>
-            </div>
-          `).join("");
-        }
-
-        const greetEl = document.getElementById("lm-greeting");
-        if (greetEl) {
-          greetEl.textContent = "Dashboard";
-        }
-      }
-
-      function answerLmQuestion(raw) {
-        const q = String(raw || "").trim().toLowerCase();
-        const d = state.data || {};
-        const base = d.baseline || {};
-        const deadEnds = Array.isArray(d.dead_end_graveyard) ? d.dead_end_graveyard : [];
-        const audit = d.audit || {};
-        const clean = !(audit.secret_scrubber && audit.secret_scrubber.export_scrub_findings);
-        const roi = d.roi || {};
-
-        if (!q) return "Ask about dead ends, audit logs, ROI status, or connecting coding agents.";
-        if (q.includes("dead") || q.includes("fail") || q.includes("grave")) {
-          if (!deadEnds.length) return "No dead ends are logged in dashboard/data.json yet.";
-          return `Logged dead ends (${deadEnds.length}):\n` + deadEnds.map((de, i) => `${i + 1}. ${de.summary} (commit ${de.commit_hash || "—"})`).join("\n");
-        }
-        if (q.includes("audit") || q.includes("secret") || q.includes("leak") || q.includes("scrub")) {
-          return `Audit log holds ${audit.total_requests || 0} recorded responses with X-Request-ID provenance. Secret scrubber status: ${clean ? "0 leaks detected in exported snapshot." : "redactions applied."}`;
-        }
-        if (q.includes("agent") || q.includes("cursor") || q.includes("claude") || q.includes("copilot") || q.includes("rule")) {
-          return "Open Live Workspace → Connect Agents to copy or download rule packs for Cursor, Claude Code, Antigravity, or Copilot, export scrubbed <memory> bundles, and save done/next/broken handoffs.";
-        }
-        if (q.includes("roi") || q.includes("sav") || q.includes("cost") || q.includes("token")) {
-          if (roi.status === "complete") {
-            return `Both runs complete: ${fmtSavedDelta(roi.steps_saved)} steps and ${fmtSavedDelta(roi.estimated_tokens_saved)} estimated tokens saved.`;
-          }
-          return `Baseline: ${base.steps_taken ?? "—"} steps, ${Number(base.elapsed_seconds || 0).toFixed(2)}s, ~${fmtInt(base.estimated_tokens)} tokens.\nSavings stay blank honestly until metrics/memory_on.json is recorded.`;
-        }
-        return `Snapshot (${d.commit_hash || "—"}): ${base.steps_taken ?? "—"} baseline steps, ${deadEnds.length} dead ends, ${audit.total_requests || 0} audited API calls (${clean ? "0 leaks" : "redacted"}). ${state.selectedRepo ? `Active repo: ${state.selectedRepo} (${state.repoMemories.length} live memories).` : "Sign in with GitHub in Live Workspace to check PR diffs and manage repo memories."}`;
       }
 
       function refreshWorkspace() {
