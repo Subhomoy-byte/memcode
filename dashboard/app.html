@@ -7448,29 +7448,9 @@
         renderMobileMenu();
       }
 
-      /* Wire Lumis 3-column dashboard chrome (sidebar, AI panel, local Q&A) */
-      (function wireLmDashboard() {
-        const winEl = document.getElementById("lm-window");
-        if (!winEl) return;
-
-        if (window.innerWidth <= 1180) {
-          winEl.classList.add("is-ai-collapsed");
-        }
-        if (window.innerWidth <= 860) {
-          winEl.classList.add("is-sidebar-collapsed");
-        }
-
+      /* Wire dashboard navigation, alerts, sign-out & global search */
+      (function wireDashboardShell() {
         viewApp.addEventListener("click", (e) => {
-          if (e.target.closest("[data-lm-toggle-sidebar]")) {
-            winEl.classList.toggle("is-sidebar-collapsed");
-            return;
-          }
-          if (e.target.closest("[data-lm-toggle-ai]")) {
-            winEl.classList.toggle("is-ai-collapsed");
-            const isOpen = !winEl.classList.contains("is-ai-collapsed");
-            viewApp.querySelectorAll("[data-lm-toggle-ai]").forEach((b) => b.setAttribute("aria-expanded", String(isOpen)));
-            return;
-          }
           if (e.target.closest("[data-lm-open-alerts]")) {
             state.warnPopupOpen = true;
             renderWarningDock();
@@ -7491,34 +7471,7 @@
           const navBtn = e.target.closest("[data-lm-nav]");
           if (navBtn) {
             e.preventDefault();
-            const targetId = navBtn.getAttribute("data-lm-nav") || "top";
-            setLmScreen(targetId, true);
-            if (window.innerWidth <= 860) winEl.classList.add("is-sidebar-collapsed");
-            return;
-          }
-          const sugBtn = e.target.closest("[data-lm-suggest]");
-          if (sugBtn) {
-            const act = sugBtn.getAttribute("data-lm-suggest");
-            if (act === "audit") {
-              setLmScreen("audit", true);
-            } else {
-              state.wsTab = act === "agents" ? "agents" : "check";
-              refreshWorkspace();
-              setLmScreen("workspace", true);
-            }
-            if (window.innerWidth <= 1180) winEl.classList.add("is-ai-collapsed");
-            return;
-          }
-          const chipBtn = e.target.closest("[data-lm-chip]");
-          if (chipBtn) {
-            const prompt = chipBtn.getAttribute("data-lm-chip") || "";
-            const input = document.getElementById("lm-ai-input");
-            const reply = document.getElementById("lm-ai-reply");
-            if (input) input.value = prompt;
-            if (reply) {
-              reply.hidden = false;
-              reply.textContent = answerLmQuestion(prompt);
-            }
+            setLmScreen(navBtn.getAttribute("data-lm-nav") || "top", true);
             return;
           }
           const inAppLink = e.target.closest("a[href^='#']");
@@ -7530,33 +7483,6 @@
             }
           }
         });
-
-        const aiForm = document.getElementById("lm-ai-form");
-        if (aiForm) {
-          aiForm.addEventListener("submit", (e) => {
-            e.preventDefault();
-            const input = document.getElementById("lm-ai-input");
-            const reply = document.getElementById("lm-ai-reply");
-            if (!input || !reply) return;
-            const text = input.value.trim();
-            if (!text) return;
-            reply.hidden = false;
-            reply.textContent = answerLmQuestion(text);
-            input.value = "";
-            const scroller = document.getElementById("lm-ai-scroll");
-            if (scroller) scroller.scrollTop = scroller.scrollHeight;
-          });
-        }
-
-        const aiInput = document.getElementById("lm-ai-input");
-        if (aiInput && aiForm) {
-          aiInput.addEventListener("keydown", (e) => {
-            if (e.key === "Enter" && !e.shiftKey) {
-              e.preventDefault();
-              aiForm.requestSubmit();
-            }
-          });
-        }
 
         const dbSearchForm = document.getElementById("db-search-form");
         if (dbSearchForm) {
