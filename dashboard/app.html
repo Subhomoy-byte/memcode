@@ -5981,28 +5981,40 @@
 
         warnPopupEl.innerHTML = `
           <div class="warn-head">
-            <h2 class="warn-title" id="warn-popup-title">${hasWarn ? SVG.alert : SVG.shield}<span>${hasError ? "Runtime errors" : hasWarn ? "Active signals" : "All checks clean"}</span></h2>
-            <button type="button" class="btn-square btn-square-sm btn-square-ghost" data-warn-close aria-label="Close alerts">${SVG.close}<span>Close</span></button>
-          </div>
-          <div class="warn-guard">
-            Grounded signals only — never guesses causes or writes unverified entries back to Geniffy.
+            <div class="warn-head-left">
+              <h2 class="warn-title" id="warn-popup-title">${hasError ? "Runtime errors" : "Notifications"}</h2>
+              <span class="warn-head-count ${hasError ? "is-error" : hasWarn ? "is-warn" : ""}">${count}</span>
+            </div>
+            <button type="button" class="warn-close-btn" data-warn-close aria-label="Close notifications">${SVG.close}</button>
           </div>
           <div class="warn-list">
             ${count ? state.warnings.map((w) => `
               <article class="warn-item">
-                <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:8px;">
-                  <strong style="font-size:13px;font-weight:500;">${esc(w.title)}</strong>
-                  ${chipMarkup(w.level === "error" ? "ERROR" : "WARN", w.level === "error" ? "fail" : "warn")}
+                <span class="warn-icon ${w.level === "error" ? "is-error" : "is-warn"}" aria-hidden="true">${SVG.alert}</span>
+                <div class="warn-item-body">
+                  <div class="warn-item-top">
+                    <strong class="warn-item-title">${esc(w.title)}</strong>
+                    <span class="warn-pill ${w.level === "error" ? "is-error" : "is-warn"}">${w.level === "error" ? "Error" : "Warn"}</span>
+                  </div>
+                  <p class="warn-detail">${esc(w.detail)}</p>
+                  <div class="warn-fix"><strong>Fix:</strong> ${esc(w.recovery)}</div>
+                  <p class="warn-meta">${esc(w.source)} · ${esc(fmtTime(w.timestamp))}</p>
                 </div>
-                <pre class="warn-detail">${esc(w.detail)}</pre>
-                <p class="helper-line mono" style="font-size:11px;">Where: ${esc(w.source)} · ${esc(fmtTime(w.timestamp))}</p>
-                <p class="helper-line mono" style="font-size:11px;">Fix: ${esc(w.recovery)}</p>
               </article>
-            `).join("") : `<div class="warn-empty">Zero missing artifacts, HTTP errors, or runtime exceptions detected.</div>`}
+            `).join("") : `
+              <div class="warn-empty">
+                <span class="warn-empty-icon" aria-hidden="true">${SVG.shield}</span>
+                <strong>All checks clean</strong>
+                <span>No missing artifacts, HTTP errors, or runtime exceptions detected.</span>
+              </div>
+            `}
           </div>
           <div class="warn-actions">
-            <button type="button" class="btn-square btn-square-sm btn-square-ghost" data-warn-copy ${count ? "" : "disabled"}>Copy report</button>
-            <button type="button" class="btn-square btn-square-sm btn-square-ghost" data-warn-clear ${count ? "" : "disabled"}>Clear list</button>
+            <span class="warn-guard-note">Grounded signals only</span>
+            <div class="warn-action-group">
+              <button type="button" class="warn-action-btn is-ghost" data-warn-copy ${count ? "" : "disabled"}>Copy report</button>
+              <button type="button" class="warn-action-btn" data-warn-clear ${count ? "" : "disabled"}>Clear</button>
+            </div>
           </div>
         `;
       }
