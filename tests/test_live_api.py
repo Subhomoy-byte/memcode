@@ -172,7 +172,7 @@ def test_auth_login_and_callback_redirects(monkeypatch: pytest.MonkeyPatch) -> N
     client = TestClient(live_api.app)
     r_unconf = client.get("/api/auth/login", follow_redirects=False)
     assert r_unconf.status_code == 302
-    assert r_unconf.headers["location"] == "/?auth_error=not_configured#workspace"
+    assert r_unconf.headers["location"] == "/app.html?auth_error=not_configured#workspace"
 
     _set_server_env(monkeypatch)
     r_login = client.get("/api/auth/login", follow_redirects=False)
@@ -184,7 +184,7 @@ def test_auth_login_and_callback_redirects(monkeypatch: pytest.MonkeyPatch) -> N
 
     r_denied = client.get("/api/auth/callback?error=access_denied", follow_redirects=False)
     assert r_denied.status_code == 302
-    assert r_denied.headers["location"] == "/?auth_error=access_denied#workspace"
+    assert r_denied.headers["location"] == "/app.html?auth_error=access_denied#workspace"
 
 
 def test_connect_repo_lists_repos_and_memories_without_leaking_secrets(monkeypatch: pytest.MonkeyPatch) -> None:
