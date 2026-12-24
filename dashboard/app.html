@@ -2283,100 +2283,6 @@
       word-break: break-word;
     }
 
-    /* Plans & roles */
-    .plan-grid {
-      display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: 16px;
-      padding: 22px 24px;
-    }
-
-    .plan-card {
-      padding: 22px;
-      border: 1px solid var(--ring);
-      background: #050505;
-      display: flex;
-      flex-direction: column;
-      gap: 14px;
-      transition: border-color 140ms var(--ease);
-    }
-
-    .plan-card.is-selected {
-      border-color: var(--blue);
-      background: rgba(82, 168, 255, 0.05);
-    }
-
-    .plan-name {
-      margin: 0;
-      font-family: var(--font-display);
-      font-size: 18px;
-      font-weight: 500;
-      color: var(--ink);
-    }
-
-    .plan-list {
-      list-style: none;
-      margin: 0;
-      padding: 0;
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-      font-family: var(--font-mono);
-      font-size: 12px;
-      color: var(--ink-muted);
-      flex: 1;
-    }
-
-    .plan-list li {
-      display: flex;
-      align-items: flex-start;
-      gap: 8px;
-    }
-
-    .plan-list svg {
-      flex-shrink: 0;
-      margin-top: 3px;
-      color: var(--green);
-    }
-
-    .plan-note {
-      margin: 0 24px 20px;
-      padding: 12px 16px;
-      border: 1px solid rgba(98, 192, 115, 0.4);
-      background: rgba(98, 192, 115, 0.07);
-      color: var(--green);
-      font-family: var(--font-mono);
-      font-size: 12px;
-    }
-
-    .plan-note[hidden] { display: none; }
-
-    .role-grid {
-      display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
-      gap: 14px;
-      padding: 18px 24px 24px;
-    }
-
-    .role-card {
-      padding: 16px;
-      border: 1px solid var(--ring-faint);
-      background: #050505;
-      display: flex;
-      flex-direction: column;
-      gap: 8px;
-      transition: border-color 140ms var(--ease), opacity 140ms var(--ease);
-    }
-
-    .role-card.is-active {
-      border-color: var(--blue);
-      background: rgba(82, 168, 255, 0.06);
-    }
-
-    .role-card.is-dim {
-      opacity: 0.35;
-    }
-
     /* Animated insights SVG chart */
     .chart-stage {
       padding: 20px 24px 10px;
@@ -2649,7 +2555,7 @@
       .trace-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .stepper { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .step-btn { border-bottom: 1px solid var(--ring-faint); }
-      .plan-grid, .role-grid, .guide-grid { grid-template-columns: 1fr; }
+      .guide-grid { grid-template-columns: 1fr; }
     }
 
     @media (max-width: 900px) {
@@ -4266,9 +4172,7 @@
     #view-app .help-row,
     #view-app .step-btn,
     #view-app .step-detail,
-    #view-app .handoff-box,
-    #view-app .plan-card,
-    #view-app .role-card {
+    #view-app .handoff-box {
       background: #ffffff;
       border-color: #e9e9e4;
       color: #181816;
@@ -4288,8 +4192,7 @@
     #view-app .bar-fill.is-accent { background: #5c84f6; }
     #view-app .idea-title,
     #view-app .help-name,
-    #view-app .step-title,
-    #view-app .plan-name {
+    #view-app .step-title {
       color: #141413;
     }
     #view-app .step-btn[aria-selected="true"] {
@@ -4327,19 +4230,6 @@
     }
     #view-app .data-table tbody tr:hover td {
       background: #fafaf7;
-    }
-    #view-app .plan-card.is-selected {
-      border-color: #5c84f6;
-      background: #f8faff;
-    }
-    #view-app .plan-note {
-      background: #eef6ff;
-      border-top: 1px solid #dbeafe;
-      color: #1e40af;
-    }
-    #view-app .role-card.is-active {
-      border-color: #5c84f6;
-      background: #f8faff;
     }
     #view-app .app-footer {
       color: #7c7c76;
