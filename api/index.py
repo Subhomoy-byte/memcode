@@ -196,7 +196,8 @@ async def _sb_upsert_user(user_body: Dict[str, Any]) -> Optional[str]:
             rows = resp.json()
             if isinstance(rows, list) and rows and rows[0].get("id"):
                 return str(rows[0]["id"])
-    except Exception:
+    except Exception as exc:
+        logger.warning("Supabase user upsert failed: %s", exc)
         return None
     return None
 
@@ -218,7 +219,8 @@ async def _sb_create_session(jti: str, user_id: str, exp_ts: int) -> None:
                 headers=_supabase_headers(key, prefer="return=minimal"),
                 json=payload,
             )
-    except Exception:
+    except Exception as exc:
+        logger.warning("Supabase session creation failed: %s", exc)
         return
 
 
@@ -235,7 +237,8 @@ async def _sb_revoke_session(jti: str) -> None:
                 headers=_supabase_headers(key, prefer="return=minimal"),
                 json={"revoked_at": _iso_now()},
             )
-    except Exception:
+    except Exception as exc:
+        logger.warning("Supabase session revocation failed: %s", exc)
         return
 
 
@@ -255,9 +258,14 @@ async def _sb_is_session_revoked(jti: str) -> bool:
             rows = resp.json()
             if isinstance(rows, list) and rows and rows[0].get("revoked_at"):
                 return True
-    except Exception:
-        return False
-    return False
+            return False
+        logger.warning("Supabase session revocation check returned HTTP %s", resp.status_code)
+        raise HTTPException(status_code=503, detail="Unable to verify session status right now.")
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.warning("Supabase session revocation check failed: %s", exc)
+        raise HTTPException(status_code=503, detail="Unable to verify session status right now.")
 
 
 async def _sb_upsert_connected_repo(
@@ -292,7 +300,8 @@ async def _sb_upsert_connected_repo(
                 headers=_supabase_headers(key, prefer="resolution=merge-duplicates,return=minimal"),
                 json=payload,
             )
-    except Exception:
+    except Exception as exc:
+        logger.warning("Supabase connected_repo upsert failed: %s", exc)
         return
 
 
@@ -326,7 +335,8 @@ async def _sb_log_audit(
                 headers=_supabase_headers(key, prefer="return=minimal"),
                 json=payload,
             )
-    except Exception:
+    except Exception as exc:
+        logger.warning("Supabase audit_events insert failed: %s", exc)
         return
 
 
@@ -794,7 +804,8 @@ async def _sb_has_password_username_conflict(login: str, github_id: int) -> bool
                 existing = rows[0]
                 if existing.get("github_id") is None or int(existing["github_id"]) != int(github_id):
                     return True
-    except Exception:
+    except Exception as exc:
+        logger.warning("Supabase username conflict check failed: %s", exc)
         return False
     return False
 
