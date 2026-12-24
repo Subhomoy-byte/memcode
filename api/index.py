@@ -1017,7 +1017,7 @@ async def auth_password_login(body: PasswordAuthRequest, request: Request) -> JS
 @app.get("/api/auth/login")
 def auth_login(request: Request) -> RedirectResponse:
     if not _auth_configured():
-        return RedirectResponse(url="/?auth_error=not_configured#workspace", status_code=302)
+        return RedirectResponse(url="/app.html?auth_error=not_configured#workspace", status_code=302)
     client_id = os.environ["GITHUB_CLIENT_ID"].strip()
     state = secrets.token_urlsafe(32)
     params = urlencode({
@@ -1042,14 +1042,14 @@ def auth_login(request: Request) -> RedirectResponse:
 @app.get("/api/auth/callback")
 async def auth_callback(request: Request, code: str = "", state: str = "", error: str = "") -> RedirectResponse:
     if not _auth_configured():
-        return RedirectResponse(url="/?auth_error=not_configured#workspace", status_code=302)
+        return RedirectResponse(url="/app.html?auth_error=not_configured#workspace", status_code=302)
     if error:
-        resp = RedirectResponse(url="/?auth_error=access_denied#workspace", status_code=302)
+        resp = RedirectResponse(url="/app.html?auth_error=access_denied#workspace", status_code=302)
         resp.delete_cookie(OAUTH_STATE_COOKIE, path="/")
         return resp
     expected_state = request.cookies.get(OAUTH_STATE_COOKIE, "")
     if not code or not state or not expected_state or not hmac.compare_digest(state, expected_state):
-        return RedirectResponse(url="/?auth_error=invalid_state#workspace", status_code=302)
+        return RedirectResponse(url="/app.html?auth_error=invalid_state#workspace", status_code=302)
 
     client_id = os.environ["GITHUB_CLIENT_ID"].strip()
     client_secret = os.environ["GITHUB_CLIENT_SECRET"].strip()
@@ -1065,21 +1065,21 @@ async def auth_callback(request: Request, code: str = "", state: str = "", error
             },
         )
         if tok_resp.status_code >= 400:
-            return RedirectResponse(url="/?auth_error=token_exchange_failed#workspace", status_code=302)
+            return RedirectResponse(url="/app.html?auth_error=token_exchange_failed#workspace", status_code=302)
         tok_body = tok_resp.json()
         gh_token = str(tok_body.get("access_token") or "").strip()
         if not gh_token:
-            return RedirectResponse(url="/?auth_error=missing_token#workspace", status_code=302)
+            return RedirectResponse(url="/app.html?auth_error=missing_token#workspace", status_code=302)
 
         user_resp = await client.get(f"{_GITHUB_API}/user", headers=_github_headers(gh_token))
         if user_resp.status_code >= 400:
-            return RedirectResponse(url="/?auth_error=user_lookup_failed#workspace", status_code=302)
+            return RedirectResponse(url="/app.html?auth_error=user_lookup_failed#workspace", status_code=302)
         user_body = user_resp.json()
 
     gh_login = str(user_body.get("login") or "")
     gh_id = user_body.get("id")
     if gh_id is not None and await _sb_has_password_username_conflict(gh_login, int(gh_id)):
-        return RedirectResponse(url="/?auth_error=username_conflict#signin", status_code=302)
+        return RedirectResponse(url="/app.html?auth_error=username_conflict#signin", status_code=302)
 
     user_id = await _sb_upsert_user(user_body)
     jti = secrets.token_urlsafe(16)
@@ -1093,7 +1093,7 @@ async def auth_callback(request: Request, code: str = "", state: str = "", error
         metadata={"login": gh_login, "auth_provider": "github"},
     )
 
-    resp = RedirectResponse(url="/#workspace", status_code=302)
+    resp = RedirectResponse(url="/app.html#workspace", status_code=302)
     resp.delete_cookie(OAUTH_STATE_COOKIE, path="/")
     _set_session_cookie(
         resp,
