@@ -7621,7 +7621,7 @@
       (function wireDashboardShell() {
         viewApp.addEventListener("click", (e) => {
           if (e.target.closest("[data-lm-open-alerts]")) {
-            state.warnPopupOpen = true;
+            state.warnPopupOpen = !state.warnPopupOpen;
             renderWarningDock();
             return;
           }
@@ -8360,6 +8360,20 @@
           }
         });
       }
+
+      document.addEventListener("click", (e) => {
+        if (!state.warnPopupOpen) return;
+        if (e.target.closest("#warn-popup") || e.target.closest("#warn-tab") || e.target.closest("[data-lm-open-alerts]")) return;
+        state.warnPopupOpen = false;
+        renderWarningDock();
+      });
+
+      document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape" && state.warnPopupOpen) {
+          state.warnPopupOpen = false;
+          renderWarningDock();
+        }
+      });
 
       window.addEventListener("hashchange", () => {
         const hash = (window.location.hash || "").replace(/^#/, "");
