@@ -5268,47 +5268,6 @@
     }
     .db-pastel-pill.is-blush .db-pastel-right { color: #b99191; }
 
-    /* Warm Peach Promo / Insight Banner */
-    .db-peach-card {
-      background: linear-gradient(135deg, #ffe7cf 0%, #ffd9b3 100%);
-      border-radius: 22px;
-      padding: 22px 22px;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px;
-      position: relative;
-      overflow: visible;
-      text-decoration: none;
-      color: #242220;
-      box-shadow: 0 12px 28px rgba(244, 162, 97, 0.18);
-      transition: transform 0.16s ease;
-    }
-    .db-peach-card:hover { transform: translateY(-2px); }
-    .db-peach-copy {
-      display: flex;
-      flex-direction: column;
-      gap: 6px;
-      max-width: 195px;
-    }
-    .db-peach-copy strong {
-      font-size: 15px;
-      font-weight: 700;
-      line-height: 1.25;
-      color: #201e1c;
-    }
-    .db-peach-copy span {
-      font-size: 11.5px;
-      line-height: 1.4;
-      color: #8c6d53;
-    }
-    .db-peach-art {
-      margin-top: -34px;
-      margin-right: -6px;
-      margin-bottom: -10px;
-      flex-shrink: 0;
-    }
-
     /* Alert popup styling cleanly inside dark-framed view-app */
     body.is-app-view .warn-dock {
       top: 72px;
@@ -5972,27 +5931,6 @@
     #view-app .db-pastel-pill:hover {
       background: #ffffff !important;
       border-color: #d4d4dc !important;
-    }
-    #view-app .db-peach-card {
-      background: #f8f8fa !important;
-      border: 1px solid #e6e6eb !important;
-      color: #18181b !important;
-      border-radius: 16px;
-      padding: 16px 18px;
-      box-shadow: none !important;
-    }
-    #view-app .db-peach-card:hover {
-      background: #ffffff !important;
-      border-color: #c8c8d2 !important;
-      transform: translateY(-1px);
-    }
-    #view-app .db-peach-copy strong {
-      color: #18181b !important;
-      font-size: 13px;
-    }
-    #view-app .db-peach-copy span {
-      color: #6b6b76 !important;
-      font-size: 11px;
     }
     #view-app .db-donut-card {
       box-shadow: none !important;
@@ -9041,13 +8979,6 @@
                 </div>
               </div>
 
-              <a class="db-peach-card" href="#roi">
-                <div class="db-peach-copy">
-                  <strong>Proof-gated memory</strong>
-                  <span>${roi.status === "complete" ? "Baseline &amp; Memory-On runs verified." : "Requires exit_code == 0 · Awaiting memory_on.json"}</span>
-                </div>
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#18181b" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
-              </a>
             </div>
           </section>
           </div>
