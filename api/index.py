@@ -16,6 +16,7 @@ import base64
 import hashlib
 import hmac
 import json
+import logging
 import os
 import re
 import secrets
@@ -43,6 +44,8 @@ import check_pr  # noqa: E402
 import memory  # noqa: E402
 
 app = FastAPI(title="MEMcode Live API", version="1.0.0")
+logger = logging.getLogger("mory.api")
+_SAFE_HOST_RE = re.compile(r"^[A-Za-z0-9._-]+(?::\d{1,5})?$")
 
 SESSION_COOKIE = "rm_session"
 OAUTH_STATE_COOKIE = "rm_oauth_state"
@@ -362,9 +365,13 @@ def _base_url(request: Request) -> str:
     override = os.environ.get("PUBLIC_BASE_URL", "").strip().rstrip("/")
     if override:
         return override
-    proto = request.headers.get("x-forwarded-proto", request.url.scheme).split(",")[0].strip()
-    host = request.headers.get("x-forwarded-host") or request.headers.get("host") or request.url.netloc
-    return f"{proto}://{host}".rstrip("/")
+    proto = request.headers.get("x-forwarded-proto", request.url.scheme).split(",")[0].strip().lower()
+    if proto not in ("http", "https"):
+        proto = "https"
+    raw_host = (request.headers.get("x-forwarded-host") or request.headers.get("host") or request.url.netloc).split(",")[0].strip()
+    if not _SAFE_HOST_RE.match(raw_host):
+        raw_host = request.url.netloc
+    return f"{proto}://{raw_host}".rstrip("/")
 
 
 def _seal_session(data: Dict[str, Any]) -> str:
@@ -600,8 +607,17 @@ async def _fetch_latest_commit_diff(token: str, owner: str, repo: str, default_b
 @app.middleware("http")
 async def add_security_headers(request: Request, call_next: Any) -> Response:
     response = await call_next(request)
-    response.headers["Cache-Control"] = "no-store"
+    path = request.url.path
+    if path.startswith("/api/") or path in ("/", "/index.html", "/app.html", "/docs.html", "/privacy", "/data.json"):
+        response.headers["Cache-Control"] = "no-store"
+    else:
+        response.headers["Cache-Control"] = "public, max-age=300"
     response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+    if _is_secure_request(request):
+        response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
     return response
 
 
