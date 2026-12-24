@@ -5233,14 +5233,6 @@
       let signinTubesLoading = false;
       let signinTubesFailed = false;
 
-      function randomHexColors(count) {
-        const list = [];
-        for (let i = 0; i < count; i += 1) {
-          list.push("#" + Math.floor(Math.random() * 16777215).toString(16).padStart(6, "0"));
-        }
-        return list;
-      }
-
       function initSigninTubes() {
         const canvas = document.getElementById("signin-tubes-canvas");
         if (!canvas || canvas.dataset.ready === "1") return;
@@ -6795,62 +6787,6 @@
         }
       }
 
-      function segDotsMarkup(color, fill) {
-        const count = Math.max(0, Math.min(22, Math.round(fill)));
-        let out = "";
-        for (let i = 0; i < 22; i += 1) {
-          out += `<span class="lm-seg-dot ${i < count ? `on ${color}` : ""}"></span>`;
-        }
-        return out;
-      }
-
-      function renderLmStipple() {
-        const host = document.getElementById("lm-stipple-band");
-        if (!host) return;
-        host.innerHTML = "";
-        const c = document.createElement("canvas");
-        const W = 1020;
-        const H = 64;
-        c.width = W;
-        c.height = H;
-        const ctx = c.getContext("2d");
-        const step = 6;
-        let seed = 42421;
-        const rnd = () => {
-          seed = (seed * 1664525 + 1013904223) >>> 0;
-          return seed / 4294967296;
-        };
-        const prism = [
-          [225, 29, 72],
-          [249, 115, 22],
-          [234, 179, 8],
-          [16, 185, 129],
-          [14, 165, 233],
-          [99, 102, 241],
-          [168, 85, 247]
-        ];
-        for (let x = 3; x < W - 3; x += 7) {
-          const u = x / W;
-          const dist = Math.abs(u - 0.5) * 2;
-          const density = Math.pow(dist, 1.45) * 0.78 + 0.05;
-          const pIdx = Math.min(prism.length - 1, Math.floor(u * prism.length));
-          const [pr, pg, pb] = prism[pIdx];
-          for (let y = 3; y < H - 3; y += 7) {
-            if (rnd() < density) {
-              const alpha = 0.1 + dist * 0.3 * rnd();
-              if (rnd() < 0.28) {
-                ctx.fillStyle = `rgba(${pr}, ${pg}, ${pb}, ${(alpha * 0.75).toFixed(2)})`;
-              } else {
-                const v = Math.round(172 + rnd() * 48 - dist * 34);
-                ctx.fillStyle = `rgba(${v - 3}, ${v - 1}, ${v}, ${alpha.toFixed(2)})`;
-              }
-              ctx.fillRect(x, y, 2.8, 2.8);
-            }
-          }
-        }
-        host.appendChild(c);
-      }
-
       function renderLmChrome() {
         const d = state.data || {};
         const base = d.baseline || {};
@@ -7613,11 +7549,6 @@
         document.querySelectorAll(".lm-nav-btn[data-lm-nav]").forEach((btn) => {
           btn.classList.toggle("is-active", btn.getAttribute("data-lm-nav") === next);
         });
-        const ctxEl = document.getElementById("lm-ai-context");
-        if (ctxEl) ctxEl.textContent = LM_SCREEN_LABELS[next];
-        if (next === "top") {
-          renderLmStipple();
-        }
         if (next === "insights" && state.data) {
           refreshChartRegion();
         }
@@ -7636,7 +7567,6 @@
         renderEventStream();
         renderBentoGrid();
         renderInitial(state.data);
-        renderLmStipple();
         renderLmChrome();
         setLmScreen(state.lmScreen || "top", false);
         refreshChartRegion();
