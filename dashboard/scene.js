@@ -1,5 +1,5 @@
 /**
- * mory — Ultra-clean scroll-scrubbed optical line choreography
+ * MEMcode — Ultra-clean scroll-scrubbed optical line choreography
  * Pure #000000 black canvas. Crisp, razor-sharp hairlines where rainbow color
  * belongs strictly to the lines themselves — zero glow halos, zero haze, zero blobs.
  */

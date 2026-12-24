@@ -33,7 +33,7 @@ def test_dashboard_static_routes_served() -> None:
     root = client.get("/")
     assert root.status_code == 200
     assert "text/html" in root.headers["content-type"]
-    assert "mory" in root.text
+    assert "MEMcode" in root.text
     assert "pricing" in root.text
 
     index = client.get("/index.html")
@@ -53,7 +53,7 @@ def test_dashboard_static_routes_served() -> None:
     docs_page = client.get("/docs.html")
     assert docs_page.status_code == 200
     assert "text/html" in docs_page.headers["content-type"]
-    assert "mory Technical Reference" in docs_page.text
+    assert "MEMcode Technical Reference" in docs_page.text
 
     for path, ctype in (
         ("/styles.css", "text/css"),
@@ -701,6 +701,6 @@ def test_dashboard_includes_import_git_and_connect_agents_controls() -> None:
         "data-ws-dl-export",
         "data-ws-save-handoff",
         'id="how-geniffy"',
-        "How Geniffy works inside mory",
+        "How Geniffy works inside MEMcode",
     ):
         assert marker in html

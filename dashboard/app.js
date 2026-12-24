@@ -78,7 +78,7 @@
 
   document.getElementById("open-demo-modal")?.addEventListener("click", () => {
     openModal(
-      "Run mory Locally",
+      "Run MEMcode Locally",
       `<p>Clone the repo, add <code>GENIFFY_API_KEY</code> to <code>.env</code>, and run the benchmark or PR guardrail CLI:</p>
        <pre>git clone https://github.com/Subhomoy-byte/memcode.git
 cd memcode
