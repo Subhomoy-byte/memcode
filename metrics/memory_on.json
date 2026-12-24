@@ -1,0 +1,253 @@
+{
+  "mode": "memory_on",
+  "recorded_at": "2026-12-24T23:39:18.786337+00:00",
+  "team_id": "memcode_bench_f5d144f1",
+  "commit_hash": "abdc0ec",
+  "steps_taken": 1,
+  "dead_ends_hit": 0,
+  "dead_ends_skipped": 2,
+  "elapsed_seconds": 2.667,
+  "estimated_tokens": 1830,
+  "approved": true,
+  "skill_approved": true,
+  "approval_mode": "auto_approve",
+  "invalidated_fixes": [
+    {
+      "memory_id": 54054,
+      "reason": "MEMCODE_CANONICAL_MODE=v2 requires preserving explicit None fields",
+      "marker": "STALE:",
+      "redacted_secrets": []
+    }
+  ],
+  "agent_b": {
+    "strategy": "working_v1",
+    "canonical_mode": "v1",
+    "exit_code": 0,
+    "briefing_chars": 2699
+  },
+  "agent_c": {
+    "strategy": "working_v2",
+    "canonical_mode": "v2",
+    "stale_v1_exit_code": 1,
+    "v2_exit_code": 0,
+    "briefing_chars": 4784
+  },
+  "baseline_in_run": {
+    "steps_taken": 4,
+    "dead_ends_hit": 2,
+    "elapsed_seconds": 105.09,
+    "estimated_tokens": 5593
+  },
+  "sources": {
+    "dead_end_1": {
+      "source_id": "0306dbf585144ac084113b2eb36c4093",
+      "status": "learned",
+      "kind": "dead_end",
+      "labels": {
+        "kind": "dead_end",
+        "task": "canonicalize_event",
+        "strategy": "dead_end_1"
+      },
+      "redacted_secrets": [
+        "openai_or_anthropic_key"
+      ]
+    },
+    "dead_end_2": {
+      "source_id": "03fdb3742fdd4eb994fe1d5a450c7757",
+      "status": "learned",
+      "kind": "dead_end",
+      "labels": {
+        "kind": "dead_end",
+        "task": "canonicalize_event",
+        "strategy": "dead_end_2"
+      },
+      "redacted_secrets": []
+    },
+    "verified_fix_v1": {
+      "source_id": "e909f52928e945d4920a0bc6880976b3",
+      "status": "learned",
+      "kind": "working_fix",
+      "labels": {
+        "task": "canonicalize_event",
+        "strategy": "working_v1",
+        "kind": "working_fix",
+        "exit_code": "0",
+        "command": "python -m pytest -q",
+        "error_signature": "F.F [100%]\n================================== FAILURES ===================================\n_________________________ tes",
+        "commit_hash": "abdc0ec"
+      },
+      "redacted_secrets": []
+    },
+    "handoff": {
+      "source_id": "5537efd749fa4fe0b456054df48704a7",
+      "status": "learned",
+      "kind": "handoff",
+      "labels": {
+        "kind": "handoff",
+        "task": "canonicalize_event"
+      },
+      "redacted_secrets": []
+    },
+    "verified_fix_v2": {
+      "source_id": "b16cfa64cf4d4ffcaa8c6b0ecec311ad",
+      "status": "learned",
+      "kind": "working_fix",
+      "labels": {
+        "task": "canonicalize_event",
+        "strategy": "working_v2",
+        "kind": "working_fix",
+        "exit_code": "0",
+        "command": "python -m pytest -q",
+        "error_signature": "..F [100%]\n================================== FAILURES ===================================\n____________ test_null_handli",
+        "commit_hash": "abdc0ec"
+      },
+      "redacted_secrets": []
+    }
+  },
+  "audit_log": [
+    {
+      "timestamp": "2026-12-24T23:36:37.092620+00:00",
+      "method": "POST",
+      "path": "/v1/memories",
+      "status_code": 201,
+      "x_request_id": "adb9f86c-e43f-46b4-9487-ad6c17bc06a9",
+      "space": "memcode_bench_f5d144f1",
+      "latency_ms": 812.59
+    },
+    {
+      "timestamp": "2026-12-24T23:36:54.119009+00:00",
+      "method": "GET",
+      "path": "/v1/sources/0306dbf585144ac084113b2eb36c4093",
+      "status_code": 200,
+      "x_request_id": "2fc76173-2ebd-43aa-a83c-ca965250703c",
+      "space": "memcode_bench_f5d144f1",
+      "latency_ms": 17016.45
+    },
+    {
+      "timestamp": "2026-12-24T23:36:56.729744+00:00",
+      "method": "POST",
+      "path": "/v1/memories",
+      "status_code": 201,
+      "x_request_id": "f73398f4-0b51-4fa0-a581-5a1f8900c664",
+      "space": "memcode_bench_f5d144f1",
+      "latency_ms": 262.88
+    },
+    {
+      "timestamp": "2026-12-24T23:37:13.574825+00:00",
+      "method": "GET",
+      "path": "/v1/sources/03fdb3742fdd4eb994fe1d5a450c7757",
+      "status_code": 200,
+      "x_request_id": "e7e4c4a7-3930-440d-943f-a16d11e4b41e",
+      "space": "memcode_bench_f5d144f1",
+      "latency_ms": 16838.09
+    },
+    {
+      "timestamp": "2026-12-24T23:37:15.978379+00:00",
+      "method": "POST",
+      "path": "/v1/memories",
+      "status_code": 201,
+      "x_request_id": "eb786ac9-063b-4e39-9d68-be47cc1a6ab6",
+      "space": "memcode_bench_f5d144f1",
+      "latency_ms": 179.87
+    },
+    {
+      "timestamp": "2026-12-24T23:37:46.154779+00:00",
+      "method": "GET",
+      "path": "/v1/sources/e909f52928e945d4920a0bc6880976b3",
+      "status_code": 200,
+      "x_request_id": "b873be36-0fe8-4080-91fc-23787bfe2d97",
+      "space": "memcode_bench_f5d144f1",
+      "latency_ms": 30166.57
+    },
+    {
+      "timestamp": "2026-12-24T23:37:51.526111+00:00",
+      "method": "GET",
+      "path": "/v1/sources/e909f52928e945d4920a0bc6880976b3",
+      "status_code": 200,
+      "x_request_id": "57525b4e-fbcd-4e58-89ce-35eb2baeeff8",
+      "space": "memcode_bench_f5d144f1",
+      "latency_ms": 5368.69
+    },
+    {
+      "timestamp": "2026-12-24T23:37:51.706428+00:00",
+      "method": "POST",
+      "path": "/v1/memories",
+      "status_code": 201,
+      "x_request_id": "6372f8e0-9e29-4881-8645-ad7d55295e5d",
+      "space": "memcode_bench_f5d144f1",
+      "latency_ms": 164.2
+    },
+    {
+      "timestamp": "2026-12-24T23:38:16.886097+00:00",
+      "method": "GET",
+      "path": "/v1/sources/5537efd749fa4fe0b456054df48704a7",
+      "status_code": 200,
+      "x_request_id": "763bc4ea-9d44-400b-835d-f992535db42d",
+      "space": "memcode_bench_f5d144f1",
+      "latency_ms": 25174.17
+    },
+    {
+      "timestamp": "2026-12-24T23:38:17.435293+00:00",
+      "method": "POST",
+      "path": "/v1/briefing",
+      "status_code": 200,
+      "x_request_id": "593dd59b-380e-4d81-a622-c904228171b9",
+      "space": "memcode_bench_f5d144f1",
+      "latency_ms": 537.23
+    },
+    {
+      "timestamp": "2026-12-24T23:38:21.861298+00:00",
+      "method": "GET",
+      "path": "/v1/memories",
+      "status_code": 200,
+      "x_request_id": "e0fe5646-69f4-4636-80b4-4f8c94039e56",
+      "space": "memcode_bench_f5d144f1",
+      "latency_ms": 111.32
+    },
+    {
+      "timestamp": "2026-12-24T23:38:22.101332+00:00",
+      "method": "PATCH",
+      "path": "/v1/memories/54054",
+      "status_code": 200,
+      "x_request_id": "c59f396b-2abb-4840-88ae-a4b80e3d7cad",
+      "space": "memcode_bench_f5d144f1",
+      "latency_ms": 231.06
+    },
+    {
+      "timestamp": "2026-12-24T23:38:24.499791+00:00",
+      "method": "POST",
+      "path": "/v1/memories",
+      "status_code": 201,
+      "x_request_id": "49044938-512e-4330-9bdb-f23e0cd1342b",
+      "space": "memcode_bench_f5d144f1",
+      "latency_ms": 174.39
+    },
+    {
+      "timestamp": "2026-12-24T23:38:55.055416+00:00",
+      "method": "GET",
+      "path": "/v1/sources/b16cfa64cf4d4ffcaa8c6b0ecec311ad",
+      "status_code": 200,
+      "x_request_id": "e9d7217b-1a54-4bd5-93bf-90d664464077",
+      "space": "memcode_bench_f5d144f1",
+      "latency_ms": 30549.35
+    },
+    {
+      "timestamp": "2026-12-24T23:39:16.139565+00:00",
+      "method": "GET",
+      "path": "/v1/sources/b16cfa64cf4d4ffcaa8c6b0ecec311ad",
+      "status_code": 200,
+      "x_request_id": "b1cdd832-1379-494b-a6e2-68552aaa7dbb",
+      "space": "memcode_bench_f5d144f1",
+      "latency_ms": 21074.72
+    },
+    {
+      "timestamp": "2026-12-24T23:39:16.532671+00:00",
+      "method": "POST",
+      "path": "/v1/briefing",
+      "status_code": 200,
+      "x_request_id": "7297586b-0383-474f-9321-ad985342b4cb",
+      "space": "memcode_bench_f5d144f1",
+      "latency_ms": 379.93
+    }
+  ]
+}

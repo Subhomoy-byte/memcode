@@ -16,17 +16,21 @@ Uses ONLY `memory.py` (never imports `geniffy` directly) against live Geniffy:
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import subprocess
 import sys
 import time
 import uuid
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from pathlib import Path
-from typing import Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DEMO_APP_DIR = REPO_ROOT / "demo-app"
+METRICS_DIR = REPO_ROOT / "metrics"
+DEFAULT_MEMORY_ON_PATH = METRICS_DIR / "memory_on.json"
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
@@ -69,7 +73,40 @@ def _run_demo_pytest(strategy: str, canonical_mode: str = "v1") -> Tuple[int, st
     return proc.returncode, output
 
 
-def run_benchmark(*, team_id: str, auto_approve: bool, cleanup: bool) -> Tuple[RunMetrics, RunMetrics]:
+def _git_short_head() -> str:
+    try:
+        return subprocess.check_output(
+            ["git", "rev-parse", "--short", "HEAD"],
+            cwd=str(REPO_ROOT),
+            text=True,
+            timeout=5,
+        ).strip() or "uncommitted"
+    except (subprocess.SubprocessError, OSError):
+        return "uncommitted"
+
+
+def _write_memory_on_artifact(payload: Dict[str, Any], output_path: Path) -> None:
+    serialized = json.dumps(payload, indent=2) + "\n"
+    hit = memory.find_export_secret_pattern(serialized)
+    if hit:
+        raise memory.SecretDetectedError(
+            f"Refusing to write {output_path}: detected secret pattern '{hit}'."
+        )
+    if memory.contains_dotenv_secret(serialized):
+        raise memory.SecretDetectedError(
+            f"Refusing to write {output_path}: detected a local .env secret value."
+        )
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    output_path.write_text(serialized, encoding="utf-8")
+
+
+def run_benchmark(
+    *,
+    team_id: str,
+    auto_approve: bool,
+    cleanup: bool,
+    output_path: Optional[Path] = DEFAULT_MEMORY_ON_PATH,
+) -> Tuple[RunMetrics, RunMetrics]:
     """Execute the live Memory Off vs. Memory On benchmark + stale-fix invalidation."""
     memory.clear_audit_log()
     memory.space_for(team_id)  # validate team_id & GENIFFY_API_KEY early
@@ -117,7 +154,7 @@ def run_benchmark(*, team_id: str, auto_approve: bool, cleanup: bool) -> Tuple[R
             raise RuntimeError("Expected dead_end_2 to fail pytest, but it exited 0.")
         steps_off += 1
         tokens_off += PROMPT_BASE_TOKENS + REASONING_TOKENS_PER_STEP + _estimate_tokens(err2)
-        memory.remember(
+        de2 = memory.remember(
             team_id,
             f"DEAD END 2 (canonicalize_event): Stripping None recursively AND sorting lists fails "
             f"test_preserves_tag_order_and_does_not_mutate_input because tag priority order must stay intact. "
@@ -146,7 +183,7 @@ def run_benchmark(*, team_id: str, auto_approve: bool, cleanup: bool) -> Tuple[R
         tokens_off += PROMPT_BASE_TOKENS + REASONING_TOKENS_PER_STEP + _estimate_tokens(str(fix_res))
         print(f"[Agent A] Step 4 (working_v1): pytest exited 0 -> saved proof-gated fix ({fix_res['source_id']})")
 
-        memory.remember(
+        handoff_res = memory.remember(
             team_id,
             "done: Fixed canonicalize_event with _clean_v1 and verified via `python -m pytest -q` (exit 0).\n"
             "next: Monitor schema config upgrades (MEMCODE_CANONICAL_MODE).\n"
@@ -200,13 +237,20 @@ def run_benchmark(*, team_id: str, auto_approve: bool, cleanup: bool) -> Tuple[R
             (m for m in mems if "working_v1" in m["text"] or "_clean_v1" in m["text"]),
             mems[0] if mems else None,
         )
+        invalidated_fixes: List[Dict[str, Any]] = []
         if target_mem:
-            memory.correct(
+            corr_res = memory.correct(
                 team_id,
                 target_mem["id"],
                 "STALE: _clean_v1 (working_v1) is invalid when MEMCODE_CANONICAL_MODE=v2 because v2 "
                 "requires preserving explicit None fields. Use _clean_v2 (working_v2) instead.",
             )
+            invalidated_fixes.append({
+                "memory_id": target_mem["id"],
+                "reason": "MEMCODE_CANONICAL_MODE=v2 requires preserving explicit None fields",
+                "marker": "STALE:",
+                "redacted_secrets": corr_res.get("redacted_secrets", []),
+            })
             print(f"[Invalidated] Called memory.correct(memory_id={target_mem['id']}) to mark working_v1 STALE.")
 
         os.environ["MEMCODE_STRATEGY"] = "working_v2"
@@ -241,6 +285,64 @@ def run_benchmark(*, team_id: str, auto_approve: bool, cleanup: bool) -> Tuple[R
         tok_saved = metrics_off.tokens - metrics_on.tokens
         pct_tok = (tok_saved / metrics_off.tokens) * 100.0
         audit_entries = memory.get_audit_log()
+
+        if output_path is not None:
+            commit_hash = _git_short_head()
+            artifact: Dict[str, Any] = {
+                "mode": "memory_on",
+                "recorded_at": datetime.now(timezone.utc).isoformat(),
+                "team_id": team_id,
+                "commit_hash": commit_hash,
+                "steps_taken": metrics_on.steps,
+                "dead_ends_hit": metrics_on.dead_ends_hit,
+                "dead_ends_skipped": dead_ends_skipped,
+                "elapsed_seconds": round(metrics_on.seconds, 3),
+                "estimated_tokens": metrics_on.tokens,
+                "approved": True,
+                "skill_approved": True,
+                "approval_mode": "auto_approve" if auto_approve else "interactive_review",
+                "invalidated_fixes": invalidated_fixes,
+                "agent_b": {
+                    "strategy": "working_v1",
+                    "canonical_mode": "v1",
+                    "exit_code": code_b,
+                    "briefing_chars": len(wrapped_briefing),
+                },
+                "agent_c": {
+                    "strategy": "working_v2",
+                    "canonical_mode": "v2",
+                    "stale_v1_exit_code": code_stale,
+                    "v2_exit_code": code_c,
+                    "briefing_chars": len(briefing_c),
+                },
+                "baseline_in_run": {
+                    "steps_taken": metrics_off.steps,
+                    "dead_ends_hit": metrics_off.dead_ends_hit,
+                    "elapsed_seconds": round(metrics_off.seconds, 3),
+                    "estimated_tokens": metrics_off.tokens,
+                },
+                "sources": {
+                    "dead_end_1": de1,
+                    "dead_end_2": de2,
+                    "verified_fix_v1": fix_res,
+                    "handoff": handoff_res,
+                    "verified_fix_v2": v2_res,
+                },
+                "audit_log": [
+                    {
+                        "timestamp": a.timestamp,
+                        "method": a.method,
+                        "path": a.path,
+                        "status_code": a.status_code,
+                        "x_request_id": a.x_request_id,
+                        "space": a.space,
+                        "latency_ms": a.latency_ms,
+                    }
+                    for a in audit_entries
+                ],
+            }
+            _write_memory_on_artifact(artifact, output_path)
+            print(f"[metrics] Wrote real Memory-On artifact to {output_path}")
 
         print("\n=== Benchmark Summary: Memory Off vs. Memory On ===")
         print(f"{'Metric':<24} {'Memory Off':>14} {'Memory On':>14} {'Saved':>18}")
@@ -281,12 +383,19 @@ def main() -> int:
     parser.add_argument("--team-id", default=f"memcode_bench_{uuid.uuid4().hex[:8]}")
     parser.add_argument("--auto-approve", action="store_true", help="Skip interactive Skills -> Review pause")
     parser.add_argument("--no-cleanup", action="store_true", help="Keep the Geniffy space after the run")
+    parser.add_argument(
+        "--output",
+        type=Path,
+        default=DEFAULT_MEMORY_ON_PATH,
+        help="Output JSON path for Memory-On metrics (default: metrics/memory_on.json)",
+    )
     args = parser.parse_args()
 
     run_benchmark(
         team_id=args.team_id,
         auto_approve=args.auto_approve,
         cleanup=not args.no_cleanup,
+        output_path=args.output,
     )
     return 0
 
