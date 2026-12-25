@@ -654,6 +654,10 @@ class InvalidateMemoryRequest(BaseModel):
     reason: str = Field(min_length=3, max_length=1000)
 
 
+class ReviewSkillRequest(BaseModel):
+    action: str = Field(min_length=3, max_length=20)
+
+
 class PasswordAuthRequest(BaseModel):
     username: str = Field(min_length=3, max_length=32)
     password: str = Field(min_length=8, max_length=128)
@@ -1505,5 +1509,116 @@ async def invalidate_repo_memory(
         "space_id": space_id,
         "memory_id": memory_id,
         "redacted_secrets": res.get("redacted_secrets", []),
+        "x_request_ids": req_ids,
+    }
+
+
+def _scrub_skill_item(skill: Dict[str, Any]) -> Dict[str, Any]:
+    """Scrub secret-like substrings from client-facing skill text fields."""
+    out: Dict[str, Any] = dict(skill)
+    for key in ("statement", "applies_when", "why", "check", "proof", "card", "missing"):
+        val = out.get(key)
+        if isinstance(val, str):
+            out[key] = memory.scrub_secrets(val)[0]
+        elif isinstance(val, list):
+            out[key] = [memory.scrub_secrets(str(v))[0] if isinstance(v, str) else v for v in val]
+    if isinstance(out.get("steps"), list):
+        out["steps"] = [
+            memory.scrub_secrets(str(step))[0] if isinstance(step, str) else step
+            for step in out["steps"]
+        ]
+    return out
+
+
+@app.get("/api/repos/{owner}/{repo}/skills")
+async def repo_skills(owner: str, repo: str, request: Request) -> Dict[str, Any]:
+    session = await _require_github_session(request)
+    owner, repo, space_id = _validate_repo(owner, repo)
+    repo_meta = await _verify_repo_access(session["gh_token"], owner, repo)
+    if not _geniffy_configured():
+        raise HTTPException(status_code=503, detail="GENIFFY_API_KEY is not configured on the server.")
+
+    before = len(memory.get_audit_log())
+    try:
+        listing = memory.list_skills(space_id, limit=50)
+    except memory.RateLimitExceededError as exc:
+        raise HTTPException(status_code=429, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Memory server error: {type(exc).__name__}") from exc
+
+    new_audit = memory.get_audit_log()[before:]
+    req_ids = [a.x_request_id for a in new_audit if a.x_request_id]
+    active_skills = [_scrub_skill_item(s) for s in listing.get("skills", [])]
+    retired_skills = [_scrub_skill_item(s) for s in listing.get("retired", [])]
+    await _sb_upsert_connected_repo(session.get("user_id"), owner, repo, space_id, repo_meta)
+    await _sb_log_audit(
+        user_id=session.get("user_id"),
+        repo_full_name=f"{owner}/{repo}",
+        space_id=space_id,
+        action="list_skills",
+        status_code=200,
+        x_request_ids=req_ids,
+        metadata={"active_count": len(active_skills), "retired_count": len(retired_skills)},
+    )
+    return {
+        "repo": f"{owner}/{repo}",
+        "space_id": space_id,
+        "skills": active_skills,
+        "retired": retired_skills,
+        "x_request_ids": req_ids,
+    }
+
+
+@app.post("/api/repos/{owner}/{repo}/skills/{skill_id}/review")
+async def review_repo_skill(
+    owner: str,
+    repo: str,
+    skill_id: int,
+    body: ReviewSkillRequest,
+    request: Request,
+) -> Dict[str, Any]:
+    session = await _require_github_session(request)
+    owner, repo, space_id = _validate_repo(owner, repo)
+    repo_meta = await _verify_repo_access(session["gh_token"], owner, repo)
+    if not _geniffy_configured():
+        raise HTTPException(status_code=503, detail="GENIFFY_API_KEY is not configured on the server.")
+
+    action = (body.action or "").strip().lower()
+    if action not in ("approve", "reject"):
+        raise HTTPException(status_code=400, detail="Unsupported review action. Use 'approve' or 'reject'.")
+
+    before = len(memory.get_audit_log())
+    try:
+        res = memory.review_skill(space_id, skill_id, action)
+    except memory.RateLimitExceededError as exc:
+        raise HTTPException(status_code=429, detail=str(exc)) from exc
+    except memory.MemoryGuardrailError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Skill review failed: {type(exc).__name__}") from exc
+
+    new_audit = memory.get_audit_log()[before:]
+    req_ids = [a.x_request_id for a in new_audit if a.x_request_id]
+    await _sb_upsert_connected_repo(session.get("user_id"), owner, repo, space_id, repo_meta)
+    await _sb_log_audit(
+        user_id=session.get("user_id"),
+        repo_full_name=f"{owner}/{repo}",
+        space_id=space_id,
+        action="review_skill",
+        status_code=200,
+        x_request_ids=req_ids,
+        metadata={
+            "skill_id": skill_id,
+            "decision": action,
+            "geniffy_action": res.get("geniffy_action"),
+        },
+    )
+    return {
+        "repo": f"{owner}/{repo}",
+        "space_id": space_id,
+        "skill_id": skill_id,
+        "action": action,
+        "geniffy_action": res.get("geniffy_action"),
+        "result": res.get("result", {}),
         "x_request_ids": req_ids,
     }

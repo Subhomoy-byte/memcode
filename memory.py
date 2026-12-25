@@ -874,6 +874,52 @@ def list_memories(team_id: str, *, limit: int = 50, labels: Optional[Dict[str, s
     ]
 
 
+def list_skills(team_id: str, *, limit: int = 50) -> Dict[str, List[Dict[str, Any]]]:
+    """List live/parked and retired skills for a team space without exposing Geniffy types."""
+    _enforce_rate_limit(team_id)
+    mem = space_for(team_id)
+    try:
+        active = mem.skills.list(limit=limit)
+        retired = mem.skills.retired(limit=limit)
+    except GeniffyError as exc:
+        _report_error(exc, operation="list_skills", team_id=team_id)
+        logger.error("Geniffy skills listing failed [X-Request-ID=%s]: %s", exc.request_id, exc)
+        raise
+    return {
+        "skills": [dict(s) for s in (active or []) if isinstance(s, dict)],
+        "retired": [dict(s) for s in (retired or []) if isinstance(s, dict)],
+    }
+
+
+def review_skill(team_id: str, skill_id: int, action: str) -> Dict[str, Any]:
+    """Approve (restore) or reject (retire) a Geniffy skill inside a team space."""
+    if type(skill_id) is bool or int(skill_id) <= 0:
+        raise MemoryGuardrailError("skill_id must be a positive integer.")
+    clean_action = (action or "").strip().lower()
+    if clean_action in ("approve", "restore"):
+        geniffy_action = "restore"
+    elif clean_action in ("reject", "retire"):
+        geniffy_action = "retire"
+    else:
+        raise MemoryGuardrailError("action must be 'approve' or 'reject'.")
+
+    _enforce_rate_limit(team_id)
+    mem = space_for(team_id)
+    sid = int(skill_id)
+    try:
+        result = mem.skills.restore(sid) if geniffy_action == "restore" else mem.skills.retire(sid)
+    except GeniffyError as exc:
+        _report_error(exc, operation="review_skill", team_id=team_id)
+        logger.error("Geniffy skill review failed [X-Request-ID=%s]: %s", exc.request_id, exc)
+        raise
+    return {
+        "skill_id": sid,
+        "action": clean_action,
+        "geniffy_action": geniffy_action,
+        "result": dict(result) if isinstance(result, dict) else {"result": result},
+    }
+
+
 def remember(
     team_id: str,
     note: str,

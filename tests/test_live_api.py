@@ -705,5 +705,142 @@ def test_dashboard_includes_import_git_and_connect_agents_controls() -> None:
         "data-ws-save-handoff",
         'id="how-geniffy"',
         "How Geniffy works inside MEMcode",
+        'id="skill-review"',
+        "data-sr-tab",
+        "btn-review-approve",
+        "btn-review-reject",
     ):
         assert marker in html
+
+
+def test_skill_review_endpoints_auth_scrub_and_actions(monkeypatch: pytest.MonkeyPatch) -> None:
+    _set_server_env(monkeypatch)
+    client = TestClient(live_api.app)
+
+    # Unauthenticated requests fail with 401
+    assert client.get("/api/repos/octocat/Hello-World/skills").status_code == 401
+    assert client.post("/api/repos/octocat/Hello-World/skills/7/review", json={"action": "approve"}).status_code == 401
+
+    # Password-only session without GitHub token gets 403
+    pw_cookie = live_api._seal_session({  # noqa: SLF001
+        "login": "pwuser",
+        "user_id": "u1",
+        "jti": "j1",
+        "auth_provider": "password",
+    })
+    client.cookies.set(live_api.SESSION_COOKIE, pw_cookie)
+    assert client.get("/api/repos/octocat/Hello-World/skills").status_code == 403
+    assert client.post("/api/repos/octocat/Hello-World/skills/7/review", json={"action": "reject"}).status_code == 403
+
+    # GitHub-authenticated session lists & reviews skills cleanly
+    gh_cookie = live_api._seal_session({"login": "alice", "gh_token": "gho_super_secret_token_999"})  # noqa: SLF001
+    client.cookies.set(live_api.SESSION_COOKIE, gh_cookie)
+    review_calls: list[dict] = []
+
+    def gh_handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.lower() == "/repos/octocat/hello-world":
+            return httpx.Response(
+                200,
+                json={
+                    "id": 1296269,
+                    "full_name": "octocat/Hello-World",
+                    "private": False,
+                    "default_branch": "main",
+                    "updated_at": "2026-12-20T00:00:00Z",
+                    "html_url": "https://github.com/octocat/Hello-World",
+                },
+            )
+        return httpx.Response(404, json={"message": "Not Found"})
+
+    def geniffy_handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/v1/skills":
+            return httpx.Response(
+                200,
+                headers={"X-Request-ID": "req_skills_list"},
+                json={
+                    "skills": [
+                        {
+                            "id": 7,
+                            "statement": "Sort nested dict keys before hashing",
+                            "applies_when": "Canonical mismatch with Bearer sk_live_1234567890abcdef123456",
+                            "why": "Order differences break digest equality",
+                            "steps": ["Use json.dumps(..., sort_keys=True)"],
+                            "proof": "pytest exit 0 (commit 4d1ce1b)",
+                            "uses": 4,
+                            "helped": 3,
+                            "failed": 0,
+                            "review": "live",
+                        }
+                    ]
+                },
+            )
+        if request.url.path == "/v1/skills/retired":
+            return httpx.Response(
+                200,
+                headers={"X-Request-ID": "req_skills_retired"},
+                json={
+                    "skills": [
+                        {
+                            "id": 8,
+                            "statement": "Old v1 canonicalization fix",
+                            "retired_by": "person",
+                            "uses": 2,
+                            "helped": 1,
+                            "failed": 3,
+                        }
+                    ]
+                },
+            )
+        if request.url.path in ("/v1/skills/7/review", "/v1/skills/8/review"):
+            payload = json.loads(request.content.decode("utf-8"))
+            review_calls.append({"path": request.url.path, "body": payload})
+            return httpx.Response(
+                200,
+                headers={"X-Request-ID": "req_skills_review"},
+                json={"ok": True, "action": payload["action"]},
+            )
+        return httpx.Response(404, json={"error": {"message": "not found"}})
+
+    orig_async_client = httpx.AsyncClient
+    mock_transport = httpx.MockTransport(gh_handler)
+
+    def fake_async_client(*args, **kwargs):
+        kwargs["transport"] = mock_transport
+        return orig_async_client(*args, **kwargs)
+
+    mock_geniffy_http = httpx.Client(
+        transport=httpx.MockTransport(geniffy_handler),
+        event_hooks={"request": [memory._record_request_start], "response": [memory._record_response_audit]},  # noqa: SLF001
+    )
+    memory.clear_audit_log()
+    memory.set_test_http_client(mock_geniffy_http)
+    try:
+        with patch.object(live_api.httpx, "AsyncClient", side_effect=fake_async_client):
+            resp = client.get("/api/repos/octocat/Hello-World/skills")
+            assert resp.status_code == 200
+            body = resp.json()
+            assert len(body["skills"]) == 1
+            assert len(body["retired"]) == 1
+            assert "sk_live_1234567890abcdef123456" not in json.dumps(body)
+            assert "gho_super_secret_token_999" not in json.dumps(body)
+            assert "gnf_test_server_secret_123456" not in json.dumps(body)
+            assert "req_skills_list" in body["x_request_ids"]
+
+            bad = client.post("/api/repos/octocat/Hello-World/skills/7/review", json={"action": "delete"})
+            assert bad.status_code == 400
+
+            rej = client.post("/api/repos/octocat/Hello-World/skills/7/review", json={"action": "reject"})
+            assert rej.status_code == 200
+            assert rej.json()["geniffy_action"] == "retire"
+
+            app_resp = client.post("/api/repos/octocat/Hello-World/skills/8/review", json={"action": "approve"})
+            assert app_resp.status_code == 200
+            assert app_resp.json()["geniffy_action"] == "restore"
+
+            assert review_calls == [
+                {"path": "/v1/skills/7/review", "body": {"action": "retire"}},
+                {"path": "/v1/skills/8/review", "body": {"action": "restore"}},
+            ]
+    finally:
+        memory.set_test_http_client(None)
+        memory.clear_audit_log()

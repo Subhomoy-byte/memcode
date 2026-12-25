@@ -3057,6 +3057,50 @@
       opacity: 0.45;
       cursor: not-allowed;
     }
+    #view-app .btn-square.btn-review-approve {
+      background: #ecfdf5;
+      border: 1px solid #86efac;
+      color: #047857;
+      transition: background 140ms ease, border-color 140ms ease, color 140ms ease, transform 120ms ease;
+    }
+    #view-app .btn-square.btn-review-approve:hover:not(:disabled) {
+      background: #059669;
+      border-color: #059669;
+      color: #ffffff;
+      transform: translateY(-1px);
+    }
+    #view-app .btn-square.btn-review-reject {
+      background: #fff1f2;
+      border: 1px solid #fda4af;
+      color: #be123c;
+      transition: background 140ms ease, border-color 140ms ease, color 140ms ease, transform 120ms ease;
+    }
+    #view-app .btn-square.btn-review-reject:hover:not(:disabled) {
+      background: #e11d48;
+      border-color: #e11d48;
+      color: #ffffff;
+      transform: translateY(-1px);
+    }
+    #view-app .sr-list {
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    #view-app .sr-meta {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    #view-app .sr-steps {
+      margin: 0;
+      padding-left: 18px;
+      font-size: 12.5px;
+      color: #34342f;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
 
     /* Status chips inside #view-app */
     #view-app .v-chip {
@@ -5270,6 +5314,14 @@
         handoffBroken: "",
         handoffFeedback: "",
         wsBusy: false,
+        skillsTab: "active",
+        skillsActive: [],
+        skillsRetired: [],
+        skillsLoadedFor: "",
+        skillsBusy: false,
+        skillsActionId: null,
+        skillsFeedback: "",
+        skillsError: "",
         guideTab: "start",
         chartMode: "steps",
         chartHover: null,
@@ -7047,10 +7099,224 @@
       function refreshWorkspace() {
         const host = document.getElementById("ws-host");
         if (host) host.innerHTML = renderWorkspaceMarkup();
+        refreshSkillReview();
         renderTopbarStatus();
         renderLmChrome();
         if (state.view === "signin") renderSigninCard();
         renderMobileMenu();
+      }
+
+      function renderSkillReviewMarkup() {
+        const s = state.apiStatus;
+        if (!s) {
+          return `<div class="sheet-body"><p class="helper-line mono">Checking live login server…</p></div>`;
+        }
+        if (s.offline) {
+          return `
+            <div class="sheet-body">
+              <div class="ws-empty">
+                <strong style="font-size:14.5px;font-weight:500;">Live review requires the connected server</strong>
+                <p class="helper-line">Open the deployed app or local FastAPI server to approve or reject skills directly.</p>
+                <button type="button" class="btn-square btn-square-sm btn-square-ghost" data-ws-retry>Check server again</button>
+              </div>
+            </div>
+          `;
+        }
+        if (!s.authenticated || !s.user) {
+          return `
+            <div class="sheet-body">
+              <div class="ws-row">
+                <div>
+                  <strong style="font-size:15px;font-weight:500;">Sign in to review skills</strong>
+                  <p class="helper-line" style="margin-top:4px;">Connect your GitHub repository to approve or reject learned skills directly from MEMcode.</p>
+                </div>
+                <a class="btn-square" href="#signin" data-go="signin">${SVG.github}<span>Sign in with GitHub</span></a>
+              </div>
+            </div>
+          `;
+        }
+        if (s.user.auth_provider === "password" && !s.user.has_github) {
+          return `
+            <div class="sheet-body">
+              <div class="ws-empty">
+                <strong style="font-size:15px;font-weight:500;">Connect GitHub to review repository skills</strong>
+                <p class="helper-line">Repo-scoped skills are protected by your GitHub repository permissions.</p>
+                <a class="btn-square" href="/api/auth/login">${SVG.github}<span>Connect GitHub</span></a>
+              </div>
+            </div>
+          `;
+        }
+        if (!state.repos.length) {
+          return `
+            <div class="sheet-body">
+              <div class="ws-empty">
+                <strong style="font-size:14.5px;font-weight:500;">No repository selected yet</strong>
+                <p class="helper-line">Open Live Workspace to load or import a GitHub repository first.</p>
+                <button type="button" class="btn-square btn-square-sm" data-lm-nav="workspace">Open Live Workspace</button>
+              </div>
+            </div>
+          `;
+        }
+
+        const repoOptions = state.repos.map((r) => `<option value="${esc(r.full_name)}" ${state.selectedRepo === r.full_name ? "selected" : ""}>${esc(r.full_name)}${r.private ? " (Private)" : ""}</option>`).join("");
+        const tab = state.skillsTab === "retired" ? "retired" : "active";
+        const list = tab === "retired" ? state.skillsRetired : state.skillsActive;
+        const busy = Boolean(state.skillsBusy || state.skillsActionId !== null);
+
+        const cardsMarkup = list.length ? list.map((sk) => {
+          const sid = sk.id;
+          const isRetired = tab === "retired";
+          const reviewStatus = isRetired ? "retired" : String(sk.review || "live").toLowerCase();
+          const statusTone = reviewStatus === "retired" ? "fail" : reviewStatus === "parked" ? "warn" : "pass";
+          const statusLabel = reviewStatus.toUpperCase();
+          const statement = sk.statement || sk.title || `Skill #${sid}`;
+          const appliesWhen = sk.applies_when || "";
+          const whyText = sk.why || "";
+          const proofText = sk.proof || "";
+          const checkText = sk.check || "";
+          const missingItems = Array.isArray(sk.missing) ? sk.missing.filter(Boolean) : [];
+          const steps = Array.isArray(sk.steps) ? sk.steps.filter(Boolean) : [];
+          const isActing = state.skillsActionId === sid;
+          const stats = [
+            `Uses: ${Number(sk.uses || 0)}`,
+            `Helped: ${Number(sk.helped || 0)}`,
+            `Failed: ${Number(sk.failed || 0)}`
+          ];
+          if (isRetired && sk.retired_by) stats.push(`Retired by: ${sk.retired_by}`);
+
+          return `
+            <article class="ws-mem-item" data-sr-card="${esc(sid)}">
+              <div class="ws-row">
+                <div class="sr-meta">
+                  ${chipMarkup(statusLabel, statusTone)}
+                  <span class="helper-line mono">#${esc(sid)}</span>
+                  <span class="helper-line mono">${esc(stats.join(" · "))}</span>
+                </div>
+                <div class="btn-row">
+                  <button type="button" class="btn-square btn-square-sm btn-review-approve" data-sr-review="approve" data-sr-id="${esc(sid)}" ${busy ? "disabled" : ""}>${isActing ? "Working…" : "Approve"}</button>
+                  <button type="button" class="btn-square btn-square-sm btn-review-reject" data-sr-review="reject" data-sr-id="${esc(sid)}" ${busy || isRetired ? "disabled" : ""}>Reject</button>
+                </div>
+              </div>
+              <strong style="font-size:14px;font-weight:600;color:#141413;">${esc(statement)}</strong>
+              ${appliesWhen ? `<p class="helper-line"><strong style="color:#34342f;">Applies when:</strong> ${esc(appliesWhen)}</p>` : ""}
+              ${whyText ? `<p class="helper-line"><strong style="color:#34342f;">Why:</strong> ${esc(whyText)}</p>` : ""}
+              ${steps.length ? `<ol class="sr-steps">${steps.map((st) => `<li>${esc(typeof st === "string" ? st : JSON.stringify(st))}</li>`).join("")}</ol>` : ""}
+              ${proofText ? `<p class="helper-line mono"><strong style="color:#34342f;">Proof:</strong> ${esc(proofText)}</p>` : ""}
+              ${checkText ? `<p class="helper-line mono"><strong style="color:#34342f;">Check:</strong> ${esc(checkText)}</p>` : ""}
+              ${missingItems.length ? `<p class="helper-line" style="color:#b45309;"><strong>Missing:</strong> ${esc(missingItems.join(", "))}</p>` : ""}
+            </article>
+          `;
+        }).join("") : `
+          <div class="ws-empty">
+            <strong style="font-size:14px;font-weight:500;">${state.skillsBusy ? "Loading skills…" : (tab === "retired" ? "No retired skills for this repository" : "No skills waiting for review yet")}</strong>
+            <p class="helper-line">${state.skillsBusy ? "Fetching live skill records from Geniffy." : (tab === "retired" ? "Rejected or auto-retired skills will appear here so you can approve and restore them." : "Verified fixes saved for this repository will appear here for direct Approve / Reject review.")}</p>
+          </div>
+        `;
+
+        return `
+          <div class="sheet-body" style="display:flex;flex-direction:column;gap:14px;">
+            <div class="ws-row" style="justify-content:flex-start;">
+              <label class="ws-label" for="sr-repo-select" style="white-space:nowrap;">Repository</label>
+              <select class="ws-select" id="sr-repo-select" aria-label="Choose repository for skill review">
+                ${repoOptions}
+              </select>
+              <button type="button" class="btn-square btn-square-sm btn-square-ghost" data-sr-refresh ${busy ? "disabled" : ""}>${state.skillsBusy ? "Refreshing…" : "Refresh"}</button>
+              ${state.skillsFeedback ? chipMarkup(state.skillsFeedback, state.skillsFeedback.startsWith("REJECTED") ? "fail" : "pass") : ""}
+            </div>
+            <div class="ws-tabs" role="tablist" aria-label="Skill review filter">
+              <button type="button" class="ws-tab" role="tab" data-sr-tab="active" aria-selected="${tab === "active"}">Active &amp; Parked (${state.skillsActive.length})</button>
+              <button type="button" class="ws-tab" role="tab" data-sr-tab="retired" aria-selected="${tab === "retired"}">Retired (${state.skillsRetired.length})</button>
+            </div>
+            ${state.skillsError ? `<div role="alert" style="display:flex;align-items:center;gap:8px;"><span class="v-chip is-fail">REVIEW ERROR</span><span class="helper-line" style="color:#be123c;">${esc(state.skillsError)}</span></div>` : ""}
+          </div>
+          <div class="ws-panel" role="tabpanel" aria-label="Skills list">
+            <div class="sr-list">${cardsMarkup}</div>
+          </div>
+        `;
+      }
+
+      function refreshSkillReview() {
+        const host = document.getElementById("sr-host");
+        if (host) host.innerHTML = renderSkillReviewMarkup();
+      }
+
+      async function loadRepoSkills() {
+        if (!state.selectedRepo || !state.selectedRepo.includes("/")) {
+          state.skillsActive = [];
+          state.skillsRetired = [];
+          state.skillsLoadedFor = "";
+          refreshSkillReview();
+          return;
+        }
+        const [owner, repo] = state.selectedRepo.split("/", 2);
+        const targetRepo = state.selectedRepo;
+        state.skillsBusy = true;
+        state.skillsError = "";
+        refreshSkillReview();
+        try {
+          const res = await fetch(`/api/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/skills`, {
+            cache: "no-store",
+            credentials: "same-origin"
+          });
+          const body = await parseJsonSafe(res);
+          if (!res.ok) throw new Error(formatApiError(body, res.status));
+          if (state.selectedRepo !== targetRepo) return;
+          state.skillsActive = Array.isArray(body.skills) ? body.skills : [];
+          state.skillsRetired = Array.isArray(body.retired) ? body.retired : [];
+          state.skillsLoadedFor = targetRepo;
+        } catch (err) {
+          if (state.selectedRepo !== targetRepo) return;
+          const msg = String((err && err.message) || err);
+          state.skillsError = msg;
+          pushWarning({
+            id: "sr-load-err",
+            level: "error",
+            title: "Could not load skills for review",
+            source: `/api/repos/${owner}/${repo}/skills`,
+            detail: msg,
+            recovery: "Confirm GitHub access and GENIFFY_API_KEY configuration, then click Refresh."
+          }, true);
+        } finally {
+          state.skillsBusy = false;
+          refreshSkillReview();
+        }
+      }
+
+      async function submitSkillReview(skillId, action) {
+        if (!state.selectedRepo || !state.selectedRepo.includes("/")) return;
+        const [owner, repo] = state.selectedRepo.split("/", 2);
+        state.skillsActionId = Number(skillId);
+        state.skillsFeedback = "";
+        state.skillsError = "";
+        refreshSkillReview();
+        let ok = false;
+        try {
+          const res = await fetch(`/api/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/skills/${encodeURIComponent(skillId)}/review`, {
+            method: "POST",
+            credentials: "same-origin",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ action })
+          });
+          const body = await parseJsonSafe(res);
+          if (!res.ok) throw new Error(formatApiError(body, res.status));
+          state.skillsFeedback = action === "approve" ? `APPROVED #${skillId}` : `REJECTED #${skillId}`;
+          ok = true;
+        } catch (err) {
+          const msg = String((err && err.message) || err);
+          state.skillsError = msg;
+          pushWarning({
+            id: "sr-review-err",
+            level: "error",
+            title: `Could not ${action} skill #${skillId}`,
+            source: `/api/repos/${owner}/${repo}/skills/${skillId}/review`,
+            detail: msg,
+            recovery: "Refresh the review queue and try again."
+          }, true);
+        } finally {
+          state.skillsActionId = null;
+          refreshSkillReview();
+        }
+        if (ok) await loadRepoSkills();
       }
 
       async function fetchApiStatus() {
@@ -7112,6 +7378,7 @@
           refreshWorkspace();
         }
         if (shouldLoadMemories) await loadRepoMemories();
+        if (state.lmScreen === "lifecycle" && state.selectedRepo) await loadRepoSkills();
       }
 
       async function loadRepoMemories() {
@@ -7537,6 +7804,17 @@
               </div>
             ` : ""}
           </section>
+
+          <section class="sheet" id="skill-review" aria-labelledby="h-sr" style="margin-top:16px;">
+            <div class="sheet-head">
+              <div>
+                <h2 class="sheet-title" id="h-sr">Skill Review Queue</h2>
+                <p class="sheet-desc">Review learned skills for your repository directly from MEMcode. Approve keeps or restores a skill live; Reject retires it.</p>
+              </div>
+              ${chipMarkup("SERVER-SIDE KEYS", "pass")}
+            </div>
+            <div id="sr-host">${renderSkillReviewMarkup()}</div>
+          </section>
           </div>
 
           <div class="lm-screen" data-lm-screen="audit">
@@ -7609,6 +7887,9 @@
         });
         if (next === "insights" && state.data) {
           refreshChartRegion();
+        }
+        if (next === "lifecycle" && state.apiStatus && state.apiStatus.authenticated && state.selectedRepo && state.skillsLoadedFor !== state.selectedRepo && !state.skillsBusy) {
+          loadRepoSkills();
         }
         if (updateHash !== false) {
           try {
@@ -7814,6 +8095,11 @@
         state.importFeedback = "";
         state.importError = "";
         state.handoffFeedback = "";
+        state.skillsActive = [];
+        state.skillsRetired = [];
+        state.skillsLoadedFor = "";
+        state.skillsFeedback = "";
+        state.skillsError = "";
         await fetchApiStatus();
       }
 
@@ -7825,6 +8111,25 @@
         }
         if (e.target.closest("[data-ws-retry]")) {
           fetchApiStatus();
+          return;
+        }
+        const srTabBtn = e.target.closest("[data-sr-tab]");
+        if (srTabBtn) {
+          state.skillsTab = srTabBtn.getAttribute("data-sr-tab") === "retired" ? "retired" : "active";
+          refreshSkillReview();
+          return;
+        }
+        if (e.target.closest("[data-sr-refresh]")) {
+          await loadRepoSkills();
+          return;
+        }
+        const srReviewBtn = e.target.closest("[data-sr-review]");
+        if (srReviewBtn) {
+          const sid = Number(srReviewBtn.getAttribute("data-sr-id"));
+          const act = srReviewBtn.getAttribute("data-sr-review");
+          if (sid > 0 && (act === "approve" || act === "reject")) {
+            await submitSkillReview(sid, act);
+          }
           return;
         }
         const wsTabBtn = e.target.closest("[data-ws-tab]");
@@ -8311,15 +8616,19 @@
 
       appEl.addEventListener("change", async (e) => {
         if (!e.target) return;
-        if (e.target.id === "ws-repo-select") {
+        if (e.target.id === "ws-repo-select" || e.target.id === "sr-repo-select") {
           state.selectedRepo = e.target.value;
           state.checkResult = null;
           state.saveFeedback = "";
           state.handoffFeedback = "";
           state.exportData = null;
           state.repoMemories = [];
+          state.skillsLoadedFor = "";
+          state.skillsFeedback = "";
+          state.skillsError = "";
           await loadRepoMemories();
           if (state.wsTab === "agents" && state.selectedRepo) await loadMemoryExport(state.exportFormat);
+          if (state.lmScreen === "lifecycle" && state.selectedRepo) await loadRepoSkills();
         } else if (e.target.id === "ws-note-kind") {
           state.noteKind = e.target.value;
         }
