@@ -709,6 +709,8 @@ def test_dashboard_includes_import_git_and_connect_agents_controls() -> None:
         "data-sr-tab",
         "btn-review-approve",
         "btn-review-reject",
+        "AGENT_LOGOS",
+        "ws-agent-logo",
     ):
         assert marker in html
 
