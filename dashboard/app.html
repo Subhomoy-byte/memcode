@@ -6838,8 +6838,8 @@
             panelMarkup = `
               <div class="ws-panel" role="tabpanel" aria-label="Check code changes">
                 <div class="ws-field">
-                  <label class="ws-label" for="ws-patch-input">Paste a git diff (optional)</label>
-                  <textarea class="ws-textarea" id="ws-patch-input" placeholder="Leave empty to check the latest commit on ${esc(activeRepo.default_branch)}, or paste a git diff…">${esc(state.patchDraft)}</textarea>
+                  <label class="ws-label" for="ws-patch-input">Paste a git diff or code snippet (optional)</label>
+                  <textarea class="ws-textarea" id="ws-patch-input" placeholder="Leave empty to check the latest commit on ${esc(activeRepo.default_branch)}, or paste a git diff or code snippet…">${esc(state.patchDraft)}</textarea>
                 </div>
                 <div class="btn-row">
                   <button type="button" class="btn-square" data-ws-check ${state.wsBusy ? "disabled" : ""}>${state.wsBusy ? "Checking…" : "Run check"}</button>
@@ -8344,6 +8344,10 @@
         }
         if (e.target.closest("[data-ws-check]") && state.selectedRepo) {
           const [owner, repo] = state.selectedRepo.split("/", 2);
+          const livePatchEl = appEl.querySelector("#ws-patch-input");
+          const patchVal = livePatchEl ? livePatchEl.value : (state.patchDraft || "");
+          state.patchDraft = patchVal;
+          state.checkResult = null;
           state.wsBusy = true;
           refreshWorkspace();
           try {
@@ -8351,10 +8355,10 @@
               method: "POST",
               credentials: "same-origin",
               headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ patch: state.patchDraft || "" })
+              body: JSON.stringify({ patch: patchVal })
             });
             const body = await parseJsonSafe(res);
-            if (!res.ok) throw new Error(body.detail || `HTTP ${res.status}`);
+            if (!res.ok) throw new Error(formatApiError(body, res.status));
             state.checkResult = body;
           } catch (err) {
             state.checkResult = { status: "error", detail: String((err && err.message) || err) };

@@ -846,3 +846,81 @@ def test_skill_review_endpoints_auth_scrub_and_actions(monkeypatch: pytest.Monke
     finally:
         memory.set_test_http_client(None)
         memory.clear_audit_log()
+
+
+def test_check_endpoint_flags_plain_pasted_code_and_stale_memories(monkeypatch: pytest.MonkeyPatch) -> None:
+    _set_server_env(monkeypatch)
+    cookie = live_api._seal_session({"login": "alice", "gh_token": "tok_123"})  # noqa: SLF001
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/v1/briefing":
+            # Simulate Geniffy briefing missing freshly saved or invalidated memories.
+            return httpx.Response(200, headers={"X-Request-ID": "req_br_empty"}, json={"briefing": ""})
+        if request.url.path == "/v1/memories":
+            return httpx.Response(
+                200,
+                headers={"X-Request-ID": "req_mem_direct"},
+                json={
+                    "memories": [
+                        {
+                            "id": 101,
+                            "text": "Do not call sort_keys=True on nested payloads in service.py",
+                            "kind": "note",
+                            "status": "current",
+                            "source": {"labels": {"kind": "dead_end"}},
+                        },
+                        {
+                            "id": 102,
+                            "text": "STALE: legacy_auth_bypass breaks token checks",
+                            "kind": "note",
+                            "status": "current",
+                            "source": {"labels": {"kind": "note"}},
+                        },
+                    ]
+                },
+            )
+        return httpx.Response(404, json={"error": {"message": "not found"}})
+
+    mock_http = httpx.Client(
+        transport=httpx.MockTransport(handler),
+        event_hooks={"request": [memory._record_request_start], "response": [memory._record_response_audit]},  # noqa: SLF001
+    )
+    memory.clear_audit_log()
+    memory.set_test_http_client(mock_http)
+    try:
+        client = TestClient(live_api.app)
+        client.cookies.set(live_api.SESSION_COOKIE, cookie)
+        with patch.object(live_api, "_verify_repo_access", new=AsyncMock(return_value={"default_branch": "main"})):
+            # 1. Plain pasted code (no unified diff headers) matches dead_end memory
+            r_plain = client.post(
+                "/api/repos/alice/demo/check",
+                json={"patch": "def canonicalize(payload):\n    return json.dumps(payload, sort_keys=True)\n"},
+            )
+            assert r_plain.status_code == 200
+            b_plain = r_plain.json()
+            assert b_plain["status"] == "warning"
+            assert len(b_plain["findings"]) == 1
+            assert "[DEAD END]" in b_plain["findings"][0]["tags"]
+            assert "sort_keys" in b_plain["findings"][0]["matched_terms"]
+
+            # 2. Plain pasted code matching STALE: memory triggers warning
+            r_stale = client.post(
+                "/api/repos/alice/demo/check",
+                json={"patch": "legacy_auth_bypass(request)"},
+            )
+            assert r_stale.status_code == 200
+            b_stale = r_stale.json()
+            assert b_stale["status"] == "warning"
+            assert "[INVALIDATED]" in b_stale["findings"][0]["tags"]
+
+            # 3. Unrelated code stays clean
+            r_clean = client.post(
+                "/api/repos/alice/demo/check",
+                json={"patch": "def greet(username):\n    return f'hello {username}'\n"},
+            )
+            assert r_clean.status_code == 200
+            assert r_clean.json()["status"] == "clean"
+            assert r_clean.json()["findings"] == []
+    finally:
+        memory.set_test_http_client(None)
+        memory.clear_audit_log()

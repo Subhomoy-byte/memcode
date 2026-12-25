@@ -1360,6 +1360,44 @@ async def check_repo_diff(owner: str, repo: str, body: CheckDiffRequest, request
         raise HTTPException(status_code=502, detail=f"Memory recall failed: {type(exc).__name__}") from exc
 
     findings = check_pr.scan_recalled_memory(wrapped, tokens, touched)
+
+    # Also scan direct saved memories in this repo space so freshly saved dead ends
+    # or STALE:/invalidated entries are caught even before Geniffy briefing re-indexes.
+    seen_texts = {re.sub(r"\s+", " ", str(f.get("text") or "")).strip().lower() for f in findings}
+    direct_lines: List[str] = []
+    try:
+        direct_items = memory.list_memories(space_id, limit=50)
+    except Exception as exc:
+        logger.debug("Direct memory scan skipped during check_diff: %s", exc)
+        direct_items = []
+    for item in direct_items:
+        raw_text = str(item.get("text") or "").strip()
+        if not raw_text:
+            continue
+        status_val = str(item.get("status") or "").strip().lower()
+        if status_val in ("deleted", "forgotten"):
+            continue
+        labels = item.get("labels") if isinstance(item.get("labels"), dict) else {}
+        kind_val = str(labels.get("kind") or item.get("kind") or "").strip().lower()
+        collapsed = re.sub(r"\s+", " ", raw_text)
+        if kind_val == "dead_end" and not check_pr._DEAD_END_RE.search(collapsed):  # noqa: SLF001
+            collapsed = f"[DEAD END] {collapsed}"
+        if status_val in ("invalidated", "superseded") and not check_pr._INVALIDATED_RE.search(collapsed):  # noqa: SLF001
+            collapsed = f"STALE: {collapsed}"
+        direct_lines.append(f"- {collapsed}")
+    if direct_lines:
+        direct_wrapped = memory.wrap_memory_context("\n".join(direct_lines), max_chars=8000)
+        for cand in check_pr.scan_recalled_memory(direct_wrapped, tokens, touched):
+            norm_key = re.sub(r"\s+", " ", str(cand.get("text") or "")).strip().lower()
+            if norm_key and norm_key not in seen_texts:
+                seen_texts.add(norm_key)
+                findings.append(cand)
+        if findings and not (wrapped or "").strip():
+            wrapped = memory.wrap_memory_context(
+                "\n".join(f"- {f['text']}" for f in findings),
+                max_chars=1800,
+            )
+
     gate = check_pr.evaluate_incident_gate(findings, ack_incident=body.ack_incident)
     markdown = check_pr.render_markdown_report(
         source_label=source_label,

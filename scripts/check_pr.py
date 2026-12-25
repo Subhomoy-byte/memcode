@@ -85,28 +85,41 @@ def _load_diff_from_file(patch_path: Path) -> str:
 
 
 def parse_diff(diff_text: str) -> Tuple[List[str], List[str], List[str]]:
-    """Return (touched_files, changed_lines, search_tokens) from a unified diff."""
+    """Return (touched_files, changed_lines, search_tokens) from a unified diff or code snippet."""
     touched: List[str] = []
     seen_files: Set[str] = set()
     changed_lines: List[str] = []
+    is_unified_diff = False
 
     for raw_line in diff_text.splitlines():
         if raw_line.startswith("diff --git "):
+            is_unified_diff = True
             m = _DIFF_GIT_RE.match(raw_line)
             if m and m.group(1) not in seen_files:
                 seen_files.add(m.group(1))
                 touched.append(m.group(1))
             continue
         if raw_line.startswith("+++ "):
+            is_unified_diff = True
             m = _DIFF_HEADER_RE.match(raw_line)
             if m and m.group(1) != "/dev/null" and m.group(1) not in seen_files:
                 seen_files.add(m.group(1))
                 touched.append(m.group(1))
             continue
         if raw_line.startswith(("--- ", "@@ ", "index ", "new file ", "deleted file ", "rename ")):
+            if raw_line.startswith(("@@ ", "--- ")):
+                is_unified_diff = True
             continue
         if raw_line.startswith(("+", "-")):
+            is_unified_diff = True
             content = raw_line[1:].strip()
+            if content and not content.startswith("#"):
+                changed_lines.append(content)
+
+    # Support plain pasted code snippets or error text (no unified diff +/- prefixes).
+    if not is_unified_diff and not changed_lines:
+        for raw_line in diff_text.splitlines():
+            content = raw_line.strip()
             if content and not content.startswith("#"):
                 changed_lines.append(content)
 
@@ -124,6 +137,10 @@ def parse_diff(diff_text: str) -> Tuple[List[str], List[str], List[str]]:
             low = ident.lower()
             if low not in _STOP_WORDS and not low.startswith("__"):
                 tokens.add(low)
+        for file_ref in re.findall(r"[A-Za-z0-9_.-]+\.(?:py|js|ts|tsx|jsx|json|md|sql|yml|yaml|html|css)", line):
+            low_ref = file_ref.lower()
+            if len(low_ref) >= 4:
+                tokens.add(low_ref)
 
     return touched, changed_lines, sorted(tokens)
 
