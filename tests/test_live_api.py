@@ -693,6 +693,9 @@ def test_dashboard_includes_import_git_and_connect_agents_controls() -> None:
     for marker in (
         "ws-import-input",
         "data-ws-import-repo",
+        "formatApiError",
+        "importError",
+        "warnJustOpened",
         'data-ws-tab="agents"',
         "Connect Coding Agents",
         "data-ws-copy-agent",

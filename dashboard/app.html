@@ -5235,6 +5235,7 @@
       ]);
       let autoRefreshTimer = null;
       let exportReqSeq = 0;
+      let warnJustOpened = false;
 
       const state = {
         view: "landing",
@@ -5260,6 +5261,7 @@
         noteText: "",
         importRepoDraft: "",
         importFeedback: "",
+        importError: "",
         exportFormat: "prompt",
         exportData: null,
         exportBusy: false,
@@ -6032,11 +6034,14 @@
           timestamp: entry.timestamp || new Date().toISOString()
         };
         if (idx >= 0) {
-          state.warnings[idx] = record;
-        } else {
-          state.warnings.unshift(record);
-          if (state.warnings.length > MAX_WARNINGS) state.warnings.length = MAX_WARNINGS;
-          if (autoOpen) state.warnPopupOpen = true;
+          state.warnings.splice(idx, 1);
+        }
+        state.warnings.unshift(record);
+        if (state.warnings.length > MAX_WARNINGS) state.warnings.length = MAX_WARNINGS;
+        if (autoOpen) {
+          state.warnPopupOpen = true;
+          warnJustOpened = true;
+          setTimeout(() => { warnJustOpened = false; }, 0);
         }
         renderWarningDock();
       }
@@ -6940,6 +6945,7 @@
               <button type="button" class="btn-square btn-square-sm btn-square-ghost" data-ws-import-repo ${state.wsBusy ? "disabled" : ""}>Import repo</button>
               ${state.importFeedback ? chipMarkup(state.importFeedback, "pass") : ""}
             </div>
+            ${state.importError ? `<div role="alert" style="display:flex;align-items:center;gap:8px;margin-top:-6px;"><span class="v-chip is-fail">IMPORT FAILED</span><span class="helper-line" style="color:#be123c;">${esc(state.importError)}</span></div>` : ""}
             ${activeRepo ? `
               <div class="ws-tabs" role="tablist" aria-label="Workspace actions">
                 <button type="button" class="ws-tab" role="tab" data-ws-tab="check" aria-selected="${tab === "check"}">Check Changes</button>
@@ -7065,6 +7071,15 @@
 
       async function parseJsonSafe(res) {
         try { return await res.json(); } catch (_err) { return {}; }
+      }
+
+      function formatApiError(body, status) {
+        if (body && Array.isArray(body.detail)) {
+          const msgs = body.detail.map((d) => (d && d.msg ? String(d.msg) : String(d))).filter(Boolean);
+          if (msgs.length) return msgs.join("; ");
+        }
+        if (body && typeof body.detail === "string" && body.detail.trim()) return body.detail;
+        return `HTTP ${status}`;
       }
 
       async function loadUserRepos() {
@@ -7797,6 +7812,7 @@
         state.checkResult = null;
         state.exportData = null;
         state.importFeedback = "";
+        state.importError = "";
         state.handoffFeedback = "";
         await fetchApiStatus();
       }
@@ -7821,8 +7837,15 @@
           return;
         }
         if (e.target.closest("[data-ws-import-repo]")) {
-          const urlVal = (state.importRepoDraft || "").trim();
+          const liveInput = appEl.querySelector("#ws-import-input");
+          const urlVal = ((liveInput ? liveInput.value : state.importRepoDraft) || "").trim();
+          state.importRepoDraft = liveInput ? liveInput.value : state.importRepoDraft;
           if (!urlVal) {
+            state.importFeedback = "";
+            state.importError = "Enter owner/repo or a GitHub URL (for example, octocat/hello-world).";
+            refreshWorkspace();
+            const refocused = appEl.querySelector("#ws-import-input");
+            if (refocused) refocused.focus();
             pushWarning({
               id: "ws-import-empty",
               level: "warning",
@@ -7835,6 +7858,7 @@
           }
           state.wsBusy = true;
           state.importFeedback = "";
+          state.importError = "";
           refreshWorkspace();
           let imported = false;
           try {
@@ -7845,7 +7869,7 @@
               body: JSON.stringify({ url: urlVal })
             });
             const body = await parseJsonSafe(res);
-            if (!res.ok) throw new Error(body.detail || `HTTP ${res.status}`);
+            if (!res.ok) throw new Error(formatApiError(body, res.status));
             const repoObj = body.repo;
             if (!repoObj || !repoObj.full_name) throw new Error("Server returned an invalid repository payload.");
             const existingIdx = state.repos.findIndex((r) => r.full_name.toLowerCase() === repoObj.full_name.toLowerCase());
@@ -7854,18 +7878,21 @@
             state.selectedRepo = repoObj.full_name;
             state.importRepoDraft = "";
             state.importFeedback = "IMPORTED";
+            state.importError = "";
             state.checkResult = null;
             state.exportData = null;
             state.saveFeedback = "";
             state.handoffFeedback = "";
             imported = true;
           } catch (err) {
+            const errMsg = String((err && err.message) || err);
+            state.importError = errMsg;
             pushWarning({
               id: "ws-import-err",
               level: "error",
               title: "Could not import Git repository",
               source: "/api/repos/import",
-              detail: String((err && err.message) || err),
+              detail: errMsg,
               recovery: "Use a valid GitHub URL or owner/repo you have access to."
             }, true);
           } finally {
@@ -8309,7 +8336,7 @@
       appEl.addEventListener("input", (e) => {
         if (!e.target) return;
         if (e.target.id === "ws-patch-input") { state.patchDraft = e.target.value; return; }
-        if (e.target.id === "ws-import-input") { state.importRepoDraft = e.target.value; state.importFeedback = ""; return; }
+        if (e.target.id === "ws-import-input") { state.importRepoDraft = e.target.value; state.importFeedback = ""; state.importError = ""; return; }
         if (e.target.id === "ws-handoff-done") { state.handoffDone = e.target.value; state.handoffFeedback = ""; return; }
         if (e.target.id === "ws-handoff-next") { state.handoffNext = e.target.value; state.handoffFeedback = ""; return; }
         if (e.target.id === "ws-handoff-broken") { state.handoffBroken = e.target.value; state.handoffFeedback = ""; return; }
@@ -8363,6 +8390,7 @@
 
       document.addEventListener("click", (e) => {
         if (!state.warnPopupOpen) return;
+        if (warnJustOpened) { warnJustOpened = false; return; }
         if (e.target.closest("#warn-popup") || e.target.closest("#warn-tab") || e.target.closest("[data-lm-open-alerts]")) return;
         state.warnPopupOpen = false;
         renderWarningDock();
