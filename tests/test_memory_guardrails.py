@@ -100,7 +100,7 @@ def test_recall_wraps_memory_and_logs_request_id() -> None:
             return httpx.Response(
                 200,
                 headers=headers,
-                json={"briefing": "Avoid dead_end_1; use _clean_v1."},
+                json={"briefing": "AssertionError in app.py: Avoid dead_end_1; use _clean_v1."},
             )
         return httpx.Response(404, headers=headers, json={"error": {"message": "not found"}})
 

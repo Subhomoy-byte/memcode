@@ -11,7 +11,7 @@
   <img src="https://img.shields.io/badge/Buildathon-2026-2f8cff?style=flat-square" alt="Buildathon 2026" />
   <img src="https://img.shields.io/badge/Problem%20statement-PS--05-f26a1b?style=flat-square" alt="Problem statement" />
   <img src="https://img.shields.io/badge/Memory-Geniffy-17b26a?style=flat-square" alt="Built with Geniffy" />
-  <img src="https://img.shields.io/badge/Tests-19%20passed%20%7C%201%20skipped-14533c?style=flat-square" alt="Tests" />
+  <img src="https://img.shields.io/badge/Tests-42%20passed%20%7C%201%20skipped-14533c?style=flat-square" alt="Tests" />
 </p>
 
 <p align="center">
@@ -194,7 +194,7 @@ cp .env.example .env    # add GENIFFY_API_KEY (keep .env local)
 ### 2. Run the test suite
 
 ```bash
-# Offline unit, demo-app, SaaS extension, and ops tests (19 passed, 1 skipped without GENIFFY_API_KEY)
+# Offline unit, demo-app, SaaS extension, and ops tests (42 passed, 1 skipped without GENIFFY_API_KEY)
 python -m pytest -v
 
 # Live Geniffy smoke test: write -> sources.wait() -> recall() -> forget()
@@ -324,7 +324,7 @@ memcode/
 - [x] Geniffy is isolated to [memory.py](memory.py) and linked above
 - [x] Live read-only dashboard deployed at <https://memcode-omega.vercel.app/>
 - [x] `.env.example` is included and `.env` is gitignored
-- [x] Automated tests (`19 passed, 1 skipped`), CodeRabbit review fixes, and Graphify knowledge graph included
+- [x] Automated tests (`42 passed, 1 skipped`), CodeRabbit review fixes, and Graphify knowledge graph included
 - [ ] The 3-minute video and slides (PDF) are linked
 
 ---

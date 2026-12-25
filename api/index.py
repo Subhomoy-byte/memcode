@@ -637,6 +637,7 @@ async def add_security_headers(request: Request, call_next: Any) -> Response:
 
 class CheckDiffRequest(BaseModel):
     patch: Optional[str] = Field(default=None, max_length=MAX_DIFF_BYTES)
+    ack_incident: Optional[str] = Field(default=None, max_length=200)
 
 
 class ImportRepoRequest(BaseModel):
@@ -1355,6 +1356,7 @@ async def check_repo_diff(owner: str, repo: str, body: CheckDiffRequest, request
         raise HTTPException(status_code=502, detail=f"Memory recall failed: {type(exc).__name__}") from exc
 
     findings = check_pr.scan_recalled_memory(wrapped, tokens, touched)
+    gate = check_pr.evaluate_incident_gate(findings, ack_incident=body.ack_incident)
     markdown = check_pr.render_markdown_report(
         source_label=source_label,
         team_id=space_id,
@@ -1362,10 +1364,11 @@ async def check_repo_diff(owner: str, repo: str, body: CheckDiffRequest, request
         cue_summary=cue,
         wrapped_briefing=wrapped,
         findings=findings,
+        gate=gate,
     )
     new_audit = memory.get_audit_log()[before:]
     req_ids = [a.x_request_id for a in new_audit if a.x_request_id]
-    status_label = "warning" if findings else "clean"
+    status_label = str(gate["status"])
     await _sb_upsert_connected_repo(session.get("user_id"), owner, repo, space_id, repo_meta)
     await _sb_log_audit(
         user_id=session.get("user_id"),
@@ -1374,13 +1377,21 @@ async def check_repo_diff(owner: str, repo: str, body: CheckDiffRequest, request
         action="check_diff",
         status_code=200,
         x_request_ids=req_ids,
-        metadata={"source": source_label, "status": status_label, "findings_count": len(findings)},
+        metadata={
+            "source": source_label,
+            "status": status_label,
+            "findings_count": len(findings),
+            "acknowledged": bool(gate["acknowledged"]),
+            "ack_incident": gate["ack_incident"],
+        },
     )
     return {
         "repo": f"{owner}/{repo}",
         "space_id": space_id,
         "source": source_label,
         "status": status_label,
+        "acknowledged": bool(gate["acknowledged"]),
+        "ack_incident": gate["ack_incident"],
         "touched_files": touched[:20],
         "findings": findings,
         "wrapped_memory": wrapped,

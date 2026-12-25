@@ -5,6 +5,7 @@ import json
 import sys
 from pathlib import Path
 
+import httpx
 import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -137,3 +138,320 @@ def test_check_pr_flags_multiline_dead_end_and_ignores_clean_memory() -> None:
         "</memory>"
     )
     assert check_pr.scan_recalled_memory(clean_memory, tokens, touched) == []
+
+
+def test_recall_abstains_on_unrelated_cue_and_logs_metadata() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "POST" and request.url.path == "/v1/briefing":
+            return httpx.Response(
+                200,
+                headers={"X-Request-ID": "req_abstain_1"},
+                json={"briefing": "- CSS padding adjustment for sidebar layout"},
+            )
+        return httpx.Response(404, json={"error": {"message": "not found"}})
+
+    mock_http = httpx.Client(
+        transport=httpx.MockTransport(handler),
+        event_hooks={"response": [memory._record_response_audit]},  # noqa: SLF001
+    )
+    memory.clear_audit_log()
+    memory.set_test_http_client(mock_http)
+    try:
+        result = memory.recall(
+            "team_abstain",
+            "postgresql connection pool timeout",
+            min_overlap=0.2,
+        )
+        assert result == ""
+        audit = memory.get_audit_log()
+        assert len(audit) == 1
+        assert audit[0].x_request_id == "req_abstain_1"
+        assert audit[0].metadata.get("abstained") is True
+    finally:
+        memory.set_test_http_client(None)
+        memory.clear_audit_log()
+
+
+def test_recall_respects_max_chars_and_preserves_memory_boundary() -> None:
+    long_line = "canonicalize_event timeout fix detail " * 120
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "POST" and request.url.path == "/v1/briefing":
+            return httpx.Response(
+                200,
+                headers={"X-Request-ID": "req_budget_1"},
+                json={"briefing": long_line},
+            )
+        return httpx.Response(404, json={"error": {"message": "not found"}})
+
+    mock_http = httpx.Client(
+        transport=httpx.MockTransport(handler),
+        event_hooks={"response": [memory._record_response_audit]},  # noqa: SLF001
+    )
+    memory.clear_audit_log()
+    memory.set_test_http_client(mock_http)
+    try:
+        wrapped = memory.recall(
+            "team_budget",
+            "canonicalize_event timeout",
+            max_chars=400,
+        )
+        assert wrapped.startswith("<memory>\n")
+        assert wrapped.endswith("\n</memory>")
+        assert len(wrapped) <= 400
+        assert "truncated" in wrapped
+        assert memory.get_audit_log()[0].metadata.get("abstained") is False
+    finally:
+        memory.set_test_http_client(None)
+        memory.clear_audit_log()
+
+
+def test_remember_rejects_untrusted_working_fix_and_unknown_trust_level() -> None:
+    with pytest.raises(ValueError, match="untrusted_external"):
+        memory.remember(
+            "team_trust",
+            "Fix from untrusted external source",
+            meta={
+                "kind": "working_fix",
+                "exit_code": 0,
+                "command": "python -m pytest -q",
+                "error_signature": "ValueError: bad input",
+            },
+            trust_level="untrusted_external",
+        )
+
+    with pytest.raises(ValueError, match="Invalid trust_level"):
+        memory.remember(
+            "team_trust",
+            "Note with invalid trust level",
+            meta={"kind": "note"},
+            trust_level="mystery_source",
+        )
+
+
+def test_remember_verified_fix_attaches_trust_level_and_runtime_fingerprint(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured_payloads = []
+    monkeypatch.setenv("MEMCODE_CANONICAL_MODE", "v2")
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "POST" and request.url.path == "/v1/memories":
+            captured_payloads.append(json.loads(request.content.decode("utf-8")))
+            return httpx.Response(
+                200,
+                headers={"X-Request-ID": "req_verified_fp_1"},
+                json={"source": {"id": "src_fp_1", "kind": "note", "title": "t", "status": "learned"}},
+            )
+        return httpx.Response(404, json={"error": {"message": "not found"}})
+
+    mock_http = httpx.Client(
+        transport=httpx.MockTransport(handler),
+        event_hooks={"response": [memory._record_response_audit]},  # noqa: SLF001
+    )
+    memory.clear_audit_log()
+    memory.set_test_http_client(mock_http)
+    try:
+        extra_meta = {f"extra_{i}": f"v{i}" for i in range(25)}
+        res = memory.remember_verified_fix(
+            "team_fp",
+            error_output="AssertionError: expected v2",
+            fix_summary="Switched canonical mode to v2",
+            command=(sys.executable, "-c", "pass"),
+            meta=extra_meta,
+            flake_risk=True,
+        )
+        expected_fp = f"py{sys.version_info.major}.{sys.version_info.minor}:v2"
+        assert res["trust_level"] == "verified_ci"
+        assert res["labels"]["trust_level"] == "verified_ci"
+        assert res["labels"]["runtime_fingerprint"] == expected_fp
+        assert res["labels"]["flake_risk"] == "True"
+        assert len(res["labels"]) <= 20
+        assert all(len(v) <= 120 for v in res["labels"].values())
+        assert captured_payloads[0]["labels"]["trust_level"] == "verified_ci"
+        assert captured_payloads[0]["labels"]["runtime_fingerprint"] == expected_fp
+    finally:
+        memory.set_test_http_client(None)
+        memory.clear_audit_log()
+
+
+def test_check_pr_exits_1_on_matching_dead_end_or_stale_without_ack(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    patch_file = tmp_path / "change.patch"
+    patch_file.write_text(
+        "diff --git a/demo-app/config.py b/demo-app/config.py\n"
+        "+++ b/demo-app/config.py\n"
+        "+MEMCODE_CANONICAL_MODE = 'v2'\n",
+        encoding="utf-8",
+    )
+
+    def make_client(briefing_text: str) -> httpx.Client:
+        def handler(request: httpx.Request) -> httpx.Response:
+            if request.method == "POST" and request.url.path == "/v1/briefing":
+                return httpx.Response(
+                    200,
+                    headers={"X-Request-ID": "req_inc_gate_1"},
+                    json={"briefing": briefing_text},
+                )
+            return httpx.Response(404, json={"error": {"message": "not found"}})
+
+        return httpx.Client(
+            transport=httpx.MockTransport(handler),
+            event_hooks={"response": [memory._record_response_audit]},  # noqa: SLF001
+        )
+
+    for briefing in (
+        "- [DEAD END] config.py MEMCODE_CANONICAL_MODE v2 failure (commit=4d1ce1b, error_signature=AssertionError: v2 mismatch)",
+        "- STALE: config.py MEMCODE_CANONICAL_MODE v2 workaround (commit=9f8e7d6, error_signature=ValueError: bad mode)",
+    ):
+        memory.clear_audit_log()
+        memory.set_test_http_client(make_client(briefing))
+        try:
+            monkeypatch.setattr(sys, "argv", ["check_pr.py", "--file", str(patch_file), "--team-id", "team_gate"])
+            exit_code = check_pr.main()
+            out = capsys.readouterr().out
+            assert exit_code == 1
+            assert "Incident-Ancestry Warning" in out
+            assert "Originating ancestry:" in out
+        finally:
+            memory.set_test_http_client(None)
+            memory.clear_audit_log()
+
+
+def test_check_pr_exits_0_when_ack_incident_matches_signature_or_commit(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    patch_file = tmp_path / "change.patch"
+    patch_file.write_text(
+        "diff --git a/demo-app/config.py b/demo-app/config.py\n"
+        "+++ b/demo-app/config.py\n"
+        "+MEMCODE_CANONICAL_MODE = 'v2'\n",
+        encoding="utf-8",
+    )
+    briefing = (
+        "- [VERIFIED FIX] config.py MEMCODE_CANONICAL_MODE guard "
+        "(commit=4d1ce1b, error_signature=AssertionError: canonical mismatch)"
+    )
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "POST" and request.url.path == "/v1/briefing":
+            return httpx.Response(
+                200,
+                headers={"X-Request-ID": "req_inc_ack_1"},
+                json={"briefing": briefing},
+            )
+        return httpx.Response(404, json={"error": {"message": "not found"}})
+
+    mock_http = httpx.Client(
+        transport=httpx.MockTransport(handler),
+        event_hooks={"response": [memory._record_response_audit]},  # noqa: SLF001
+    )
+    memory.clear_audit_log()
+    memory.set_test_http_client(mock_http)
+    try:
+        # Mismatched ack still fails with exit 1
+        monkeypatch.setattr(
+            sys,
+            "argv",
+            ["check_pr.py", "--file", str(patch_file), "--team-id", "team_gate", "--ack-incident", "wrong_id"],
+        )
+        assert check_pr.main() == 1
+        bad_out = capsys.readouterr().out
+        assert "Incident-Ancestry Warning" in bad_out
+
+        # Matching short commit hash exits 0 with concise Acknowledged line
+        monkeypatch.setattr(
+            sys,
+            "argv",
+            ["check_pr.py", "--file", str(patch_file), "--team-id", "team_gate", "--ack-incident", "4d1ce1b"],
+        )
+        assert check_pr.main() == 0
+        commit_out = capsys.readouterr().out
+        assert "**Acknowledged:**" in commit_out
+        assert "4d1ce1b" in commit_out
+
+        # Matching error signature exits 0 with concise Acknowledged line
+        monkeypatch.setattr(
+            sys,
+            "argv",
+            [
+                "check_pr.py",
+                "--file",
+                str(patch_file),
+                "--team-id",
+                "team_gate",
+                "--ack-incident",
+                "AssertionError: canonical mismatch",
+            ],
+        )
+        assert check_pr.main() == 0
+        sig_out = capsys.readouterr().out
+        assert "**Acknowledged:**" in sig_out
+        assert "AssertionError: canonical mismatch" in sig_out
+    finally:
+        memory.set_test_http_client(None)
+        memory.clear_audit_log()
+
+
+def test_api_check_endpoint_supports_ack_incident(monkeypatch: pytest.MonkeyPatch) -> None:
+    fastapi = pytest.importorskip("fastapi")  # noqa: F841
+    pytest.importorskip("cryptography")
+    from unittest.mock import AsyncMock, patch
+    from fastapi.testclient import TestClient
+    import api.index as live_api
+
+    monkeypatch.setenv("GENIFFY_API_KEY", "gnf_test_server_secret_123456")
+    monkeypatch.setenv("GITHUB_CLIENT_ID", "gh_client_id_test")
+    monkeypatch.setenv("GITHUB_CLIENT_SECRET", "gh_client_secret_test")
+    monkeypatch.setenv("SESSION_SECRET", "super_test_session_secret_for_fernet_001")
+
+    briefing = "- [DEAD END] config.py sorting lists breaks tag priority (commit=4d1ce1b, error_signature=AssertionError: tag order)"
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/v1/briefing":
+            return httpx.Response(
+                200,
+                headers={"X-Request-ID": "req_api_ack_1"},
+                json={"briefing": briefing},
+            )
+        return httpx.Response(404, json={"error": {"message": "not found"}})
+
+    mock_http = httpx.Client(
+        transport=httpx.MockTransport(handler),
+        event_hooks={"response": [memory._record_response_audit]},  # noqa: SLF001
+    )
+    cookie = live_api._seal_session({"login": "alice", "gh_token": "tok_123"})  # noqa: SLF001
+    patch_text = (
+        "diff --git a/demo-app/config.py b/demo-app/config.py\n"
+        "+++ b/demo-app/config.py\n"
+        "+sorted_tags = sorted(tags)\n"
+    )
+    memory.clear_audit_log()
+    memory.set_test_http_client(mock_http)
+    try:
+        client = TestClient(live_api.app)
+        client.cookies.set(live_api.SESSION_COOKIE, cookie)
+        with patch.object(live_api, "_verify_repo_access", new=AsyncMock(return_value={"default_branch": "main"})):
+            warn_resp = client.post("/api/repos/alice/demo/check", json={"patch": patch_text})
+            assert warn_resp.status_code == 200
+            assert warn_resp.json()["status"] == "warning"
+            assert warn_resp.json()["acknowledged"] is False
+
+            ack_resp = client.post(
+                "/api/repos/alice/demo/check",
+                json={"patch": patch_text, "ack_incident": "4d1ce1b"},
+            )
+            assert ack_resp.status_code == 200
+            ack_body = ack_resp.json()
+            assert ack_body["status"] == "acknowledged"
+            assert ack_body["acknowledged"] is True
+            assert ack_body["ack_incident"] == "4d1ce1b"
+            assert "**Acknowledged:**" in ack_body["markdown"]
+    finally:
+        memory.set_test_http_client(None)
+        memory.clear_audit_log()
