@@ -12,6 +12,7 @@ This module is the ONLY file in the repository allowed to import and call the
 from __future__ import annotations
 
 import atexit
+import hashlib
 import json
 import logging
 import logging.handlers
@@ -1013,6 +1014,46 @@ def _format_portable_command(cmd_list: Sequence[str]) -> str:
     return " ".join([head, *cmd_list[1:]])
 
 
+def record_skill_session(
+    team_id: str,
+    *,
+    session_id: str,
+    title: str,
+    messages: Sequence[Dict[str, str]],
+    labels: Optional[Dict[str, Any]] = None,
+) -> Optional[str]:
+    """Scrub and persist an agent run transcript via Geniffy session().save() so skills can be learned."""
+    clean_session_id = re.sub(r"[^A-Za-z0-9_.-]", "-", str(session_id or "").strip())[:80]
+    if not clean_session_id:
+        raise MemoryGuardrailError("session_id must be a non-empty string.")
+    scrubbed_messages: List[Dict[str, str]] = []
+    for msg in messages:
+        role = str(msg.get("role") or "user").strip().lower()
+        if role not in ("user", "assistant"):
+            continue
+        content, _ = scrub_secrets(str(msg.get("content") or ""))
+        if content.strip():
+            scrubbed_messages.append({"role": role, "content": content})
+    if not scrubbed_messages:
+        return None
+
+    clean_title, _ = scrub_secrets(str(title or clean_session_id))
+    clean_labels = _normalize_labels(labels)
+    _enforce_rate_limit(team_id)
+    mem = space_for(team_id)
+    try:
+        src = mem.session(
+            clean_session_id,
+            title=clean_title[:120],
+            labels=clean_labels or None,
+        ).save(scrubbed_messages)
+    except GeniffyError as exc:
+        _report_error(exc, operation="record_skill_session", team_id=team_id)
+        logger.error("Geniffy session.save failed [X-Request-ID=%s]: %s", exc.request_id, exc)
+        raise
+    return src.id if src is not None else None
+
+
 def remember_verified_fix(
     team_id: str,
     *,
@@ -1044,10 +1085,11 @@ def remember_verified_fix(
     err_sig = normalize_error_signature(error_output)
     commit_hash = _current_git_commit(work_dir)
     fp = _runtime_fingerprint()
+    clean_fix = fix_summary.strip()
     note = (
         f"VERIFIED WORKING FIX (exit_code=0, commit={commit_hash}, command=`{cmd_str}`)\n"
         f"Error signature: {err_sig}\n"
-        f"Resolution: {fix_summary.strip()}"
+        f"Resolution: {clean_fix}"
     )
     reserved_keys = {
         "kind",
@@ -1071,7 +1113,27 @@ def remember_verified_fix(
         "commit_hash": commit_hash,
         **caller_meta,
     }
-    return remember(team_id, note, merged_meta, wait=wait, trust_level="verified_ci")
+    saved = remember(team_id, note, merged_meta, wait=wait, trust_level="verified_ci")
+    # Also send the verified error -> fix -> pass transcript via session().save() so Geniffy extracts a reviewable Skill.
+    session_source_id: Optional[str] = None
+    try:
+        task_label = str(merged_meta.get("task") or "fix")
+        session_id = f"verified-fix-{commit_hash}-{hashlib.sha256((err_sig + clean_fix).encode('utf-8')).hexdigest()[:8]}"
+        session_source_id = record_skill_session(
+            team_id,
+            session_id=session_id,
+            title=f"verified_fix:{task_label}",
+            messages=[
+                {"role": "user", "content": f"This check failed:\n$ {cmd_str}\n{err_sig}"},
+                {"role": "assistant", "content": f"Fix applied (commit {commit_hash}): {clean_fix}"},
+                {"role": "user", "content": f"Re-ran verification:\n$ {cmd_str}\nexit_code=0 (passed)"},
+            ],
+            labels=merged_meta,
+        )
+    except GeniffyError as exc:
+        logger.warning("Verified fix saved, but skill session sync failed: %s", exc)
+    saved["session_source_id"] = session_source_id
+    return saved
 
 
 def correct(team_id: str, memory_id: int, text: str, *, strict_secrets: bool = False) -> Dict[str, Any]:

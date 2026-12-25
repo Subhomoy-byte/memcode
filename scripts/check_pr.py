@@ -438,8 +438,8 @@ def main() -> int:
     src_group.add_argument("--file", type=Path, metavar="PATCH", help="Path to a unified diff patch file")
     parser.add_argument(
         "--team-id",
-        default=os.environ.get("GENIFFY_TEAM_SPACE", "team_relaymemory").strip() or "team_relaymemory",
-        help="Isolated Geniffy team space (default: GENIFFY_TEAM_SPACE or team_relaymemory)",
+        default=os.environ.get("GENIFFY_TEAM_SPACE", "repo_subhomoy-byte_memcode_4f4f41ff").strip() or "repo_subhomoy-byte_memcode_4f4f41ff",
+        help="Isolated Geniffy team space (default: GENIFFY_TEAM_SPACE or repo_subhomoy-byte_memcode_4f4f41ff)",
     )
     parser.add_argument("--project", default="memcode", help="Optional Geniffy project filter (default: memcode)")
     parser.add_argument("--budget-chars", type=int, default=6000, help="Briefing budget in characters (default: 6000)")

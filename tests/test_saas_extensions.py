@@ -270,6 +270,10 @@ def test_remember_verified_fix_attaches_trust_level_and_runtime_fingerprint(
         assert all(len(v) <= 120 for v in res["labels"].values())
         assert captured_payloads[0]["labels"]["trust_level"] == "verified_ci"
         assert captured_payloads[0]["labels"]["runtime_fingerprint"] == expected_fp
+        assert res["session_source_id"] == "src_fp_1"
+        assert len(captured_payloads) == 2
+        assert captured_payloads[1]["session"].startswith("verified-fix-")
+        assert len(captured_payloads[1]["messages"]) == 3
     finally:
         memory.set_test_http_client(None)
         memory.clear_audit_log()

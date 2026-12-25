@@ -1568,6 +1568,42 @@ def _scrub_skill_item(skill: Dict[str, Any]) -> Dict[str, Any]:
     return out
 
 
+def _scrub_synced_memory_item(item: Dict[str, Any]) -> Dict[str, Any]:
+    """Scrub secret-like substrings from synced agent memory items."""
+    text = memory.scrub_secrets(str(item.get("text") or ""))[0]
+    raw_labels = item.get("labels") if isinstance(item.get("labels"), dict) else {}
+    labels = {
+        str(k): memory.scrub_secrets(str(v))[0]
+        for k, v in raw_labels.items()
+        if isinstance(k, str) and v is not None
+    }
+    upper = text.upper()
+    kind = str(labels.get("kind") or item.get("kind") or "memory").strip().lower()
+    if upper.startswith("STALE:") or "STALE:" in upper[:40]:
+        bucket = "retired"
+        status_label = "stale"
+    elif kind == "dead_end" or "[DEAD END]" in upper:
+        bucket = "retired"
+        status_label = "dead_end"
+    elif kind == "working_fix" or "VERIFIED WORKING FIX" in upper or "EXIT_CODE=0" in upper:
+        bucket = "active"
+        status_label = "verified"
+    elif kind == "handoff":
+        bucket = "active"
+        status_label = "handoff"
+    else:
+        bucket = "active"
+        status_label = kind
+    return {
+        "id": item.get("id"),
+        "text": text,
+        "kind": kind,
+        "status": status_label,
+        "bucket": bucket,
+        "labels": labels,
+    }
+
+
 @app.get("/api/repos/{owner}/{repo}/skills")
 async def repo_skills(owner: str, repo: str, request: Request) -> Dict[str, Any]:
     session = await _require_github_session(request)
@@ -1584,10 +1620,20 @@ async def repo_skills(owner: str, repo: str, request: Request) -> Dict[str, Any]
     except Exception as exc:
         raise HTTPException(status_code=502, detail=f"Memory server error: {type(exc).__name__}") from exc
 
+    raw_memories: List[Dict[str, Any]] = []
+    try:
+        raw_memories = memory.list_memories(space_id, limit=50)
+    except Exception:
+        raw_memories = []
+
     new_audit = memory.get_audit_log()[before:]
     req_ids = [a.x_request_id for a in new_audit if a.x_request_id]
     active_skills = [_scrub_skill_item(s) for s in listing.get("skills", [])]
     retired_skills = [_scrub_skill_item(s) for s in listing.get("retired", [])]
+    synced_memories = [_scrub_synced_memory_item(m) for m in raw_memories]
+    active_mem_count = sum(1 for m in synced_memories if m["bucket"] == "active")
+    retired_mem_count = sum(1 for m in synced_memories if m["bucket"] == "retired")
+    synced_at = _iso_now()
     await _sb_upsert_connected_repo(session.get("user_id"), owner, repo, space_id, repo_meta)
     await _sb_log_audit(
         user_id=session.get("user_id"),
@@ -1596,13 +1642,27 @@ async def repo_skills(owner: str, repo: str, request: Request) -> Dict[str, Any]
         action="list_skills",
         status_code=200,
         x_request_ids=req_ids,
-        metadata={"active_count": len(active_skills), "retired_count": len(retired_skills)},
+        metadata={
+            "active_count": len(active_skills),
+            "retired_count": len(retired_skills),
+            "synced_memory_count": len(synced_memories),
+        },
     )
     return {
         "repo": f"{owner}/{repo}",
         "space_id": space_id,
         "skills": active_skills,
         "retired": retired_skills,
+        "synced_memories": synced_memories,
+        "counts": {
+            "active_skills": len(active_skills),
+            "retired_skills": len(retired_skills),
+            "active_memories": active_mem_count,
+            "retired_memories": retired_mem_count,
+            "total_active": len(active_skills) + active_mem_count,
+            "total_retired": len(retired_skills) + retired_mem_count,
+        },
+        "synced_at": synced_at,
         "x_request_ids": req_ids,
     }
 

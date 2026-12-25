@@ -550,7 +550,8 @@ def build_dashboard_payload(
     team_id = (
         (agent_a.get("team_id") if agent_a else None)
         or (memory_on.get("team_id") if memory_on else None)
-        or "team_relaymemory"
+        or os.environ.get("GENIFFY_TEAM_SPACE", "repo_subhomoy-byte_memcode_4f4f41ff").strip()
+        or "repo_subhomoy-byte_memcode_4f4f41ff"
     )
     commit_hash = (
         (memory_on.get("commit_hash") if memory_on else None)

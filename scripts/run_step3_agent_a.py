@@ -218,7 +218,7 @@ def run_agent_a(team_id: str) -> Dict[str, object]:
 
 
 def main() -> int:
-    team_id = os.environ.get("GENIFFY_TEAM_SPACE", "team_relaymemory").strip() or "team_relaymemory"
+    team_id = os.environ.get("GENIFFY_TEAM_SPACE", "repo_subhomoy-byte_memcode_4f4f41ff").strip() or "repo_subhomoy-byte_memcode_4f4f41ff"
     baseline = record_baseline()
     print("=== Baseline (Memory Off) ===")
     print(json.dumps(baseline, indent=2))

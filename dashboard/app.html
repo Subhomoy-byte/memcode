@@ -5286,7 +5286,7 @@
       const AUTO_REFRESH_MS = 15000;
       const APP_HASHES = new Set([
         "workspace", "insights", "how-to", "roi", "dead-ends",
-        "break-even", "lifecycle", "audit", "top"
+        "break-even", "lifecycle", "skill-review", "audit", "top"
       ]);
       let autoRefreshTimer = null;
       let exportReqSeq = 0;
@@ -5328,9 +5328,13 @@
         skillsTab: "active",
         skillsActive: [],
         skillsRetired: [],
+        skillsMemories: [],
+        skillsSyncedAt: "",
+        skillsSpaceId: "",
         skillsLoadedFor: "",
         skillsBusy: false,
         skillsActionId: null,
+        skillsMemoryActionId: null,
         skillsFeedback: "",
         skillsError: "",
         guideTab: "start",
@@ -5481,7 +5485,15 @@
 
         if (anchorId) {
           if (viewName === "app" && APP_HASHES.has(anchorId)) {
-            setLmScreen(anchorId, false);
+            if (anchorId === "skill-review") {
+              setLmScreen("lifecycle", false);
+              requestAnimationFrame(() => {
+                const target = document.getElementById("skill-review");
+                if (target) target.scrollIntoView({ behavior: "smooth", block: "start" });
+              });
+            } else {
+              setLmScreen(anchorId, false);
+            }
           } else {
             requestAnimationFrame(() => {
               const target = document.getElementById(anchorId);
@@ -6614,7 +6626,23 @@
           autoRefreshTimer = null;
         }
         if (state.autoUpdate && typeof setInterval === "function") {
-          autoRefreshTimer = setInterval(() => { pollLatestData(false); }, AUTO_REFRESH_MS);
+          autoRefreshTimer = setInterval(() => {
+            pollLatestData(false);
+            if (
+              state.view === "app" &&
+              state.lmScreen === "lifecycle" &&
+              state.apiStatus &&
+              state.apiStatus.authenticated &&
+              state.apiStatus.user &&
+              state.apiStatus.user.has_github !== false &&
+              state.selectedRepo &&
+              !state.skillsBusy &&
+              state.skillsActionId === null &&
+              state.skillsMemoryActionId === null
+            ) {
+              loadRepoSkills({ silent: true });
+            }
+          }, AUTO_REFRESH_MS);
         }
       }
 
@@ -7164,22 +7192,34 @@
             </div>
           `;
         }
+        const tab = state.skillsTab === "retired" ? "retired" : "active";
+        const repoOptions = state.repos.map((r) => `<option value="${esc(r.full_name)}" ${state.selectedRepo === r.full_name ? "selected" : ""}>${esc(r.full_name)}${r.private ? " (Private)" : ""}</option>`).join("");
+        const syncedMemories = Array.isArray(state.skillsMemories) ? state.skillsMemories : [];
+        const activeMemories = syncedMemories.filter((m) => m.bucket !== "retired");
+        const retiredMemories = syncedMemories.filter((m) => m.bucket === "retired");
+        const tabMemories = tab === "retired" ? retiredMemories : activeMemories;
+        const activeTotal = state.skillsActive.length + activeMemories.length;
+        const retiredTotal = state.skillsRetired.length + retiredMemories.length;
+
         if (!state.repos.length) {
           return `
-            <div class="sheet-body">
+            <div class="sheet-body" style="display:flex;flex-direction:column;gap:14px;">
+              <div class="ws-tabs" role="tablist" aria-label="Skill review filter">
+                <button type="button" class="ws-tab" role="tab" data-sr-tab="active" aria-selected="${tab === "active"}">Active &amp; Parked (0)</button>
+                <button type="button" class="ws-tab" role="tab" data-sr-tab="retired" aria-selected="${tab === "retired"}">Retired (0)</button>
+              </div>
               <div class="ws-empty">
                 <strong style="font-size:14.5px;font-weight:500;">No repository selected yet</strong>
-                <p class="helper-line">Open Live Workspace to load or import a GitHub repository first.</p>
+                <p class="helper-line">Open Live Workspace to load or import a GitHub repository first. Once connected, live Geniffy skills and synced agent entries will appear here.</p>
                 <button type="button" class="btn-square btn-square-sm" data-lm-nav="workspace">Open Live Workspace</button>
               </div>
             </div>
           `;
         }
 
-        const repoOptions = state.repos.map((r) => `<option value="${esc(r.full_name)}" ${state.selectedRepo === r.full_name ? "selected" : ""}>${esc(r.full_name)}${r.private ? " (Private)" : ""}</option>`).join("");
-        const tab = state.skillsTab === "retired" ? "retired" : "active";
         const list = tab === "retired" ? state.skillsRetired : state.skillsActive;
-        const busy = Boolean(state.skillsBusy || state.skillsActionId !== null);
+        const busy = Boolean(state.skillsBusy || state.skillsActionId !== null || state.skillsMemoryActionId !== null);
+        const syncedTime = state.skillsSyncedAt ? new Date(state.skillsSyncedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" }) : "";
 
         const cardsMarkup = list.length ? list.map((sk) => {
           const sid = sk.id;
@@ -7226,10 +7266,40 @@
           `;
         }).join("") : `
           <div class="ws-empty">
-            <strong style="font-size:14px;font-weight:500;">${state.skillsBusy ? "Loading skills…" : (tab === "retired" ? "No retired skills for this repository" : "No skills waiting for review yet")}</strong>
-            <p class="helper-line">${state.skillsBusy ? "Fetching live skill records from Geniffy." : (tab === "retired" ? "Rejected or auto-retired skills will appear here so you can approve and restore them." : "Verified fixes saved for this repository will appear here for direct Approve / Reject review.")}</p>
+            <strong style="font-size:14px;font-weight:500;">${state.skillsBusy ? "Loading skills…" : (tab === "retired" ? "No retired Geniffy skills yet" : "No extracted Geniffy skills yet")}</strong>
+            <p class="helper-line">${state.skillsBusy ? "Fetching live skill records from Geniffy." : (tab === "retired" ? "Rejected or auto-retired Geniffy skills appear here so you can approve and restore them." : "Geniffy promotes skills from agent runs saved with session().save() or memory.remember_verified_fix(). Synced repository memories appear below.")}</p>
           </div>
         `;
+
+        const memoryCardsMarkup = tabMemories.length ? `
+          <div class="sr-list" style="margin-top:8px;">
+            <div class="ws-row" style="padding:0 2px;">
+              <strong style="font-size:13px;font-weight:600;color:#34342f;">${tab === "retired" ? "Synced Dead Ends &amp; Stale Entries" : "Synced Agent Fixes &amp; Notes"} (${tabMemories.length})</strong>
+              <span class="helper-line mono">${esc(state.skillsSpaceId || state.selectedRepo)}</span>
+            </div>
+            ${tabMemories.map((m) => {
+              const mid = m.id;
+              const status = String(m.status || m.kind || "memory").toLowerCase();
+              const tone = status === "stale" || status === "dead_end" ? "fail" : status === "verified" ? "pass" : status === "handoff" ? "warn" : "active";
+              const badge = status === "dead_end" ? "DEAD END" : status.toUpperCase();
+              const isStale = status === "stale";
+              const isActing = state.skillsMemoryActionId === mid;
+              return `
+                <article class="ws-mem-item" data-sr-mem="${esc(mid)}">
+                  <div class="ws-row">
+                    <div class="sr-meta">
+                      ${chipMarkup(badge, tone)}
+                      ${chipMarkup("AGENT SYNC", "active")}
+                      <span class="helper-line mono">#${esc(mid)}</span>
+                    </div>
+                    <button type="button" class="btn-square btn-square-sm btn-square-ghost" data-sr-invalidate="${esc(mid)}" ${busy || isStale ? "disabled" : ""}>${isActing ? "Updating…" : (isStale ? "Stale" : "Mark stale")}</button>
+                  </div>
+                  <p class="helper-line mono" style="color:#1f2937;font-size:12px;">${esc(m.text || "")}</p>
+                </article>
+              `;
+            }).join("")}
+          </div>
+        ` : "";
 
         return `
           <div class="sheet-body" style="display:flex;flex-direction:column;gap:14px;">
@@ -7239,16 +7309,18 @@
                 ${repoOptions}
               </select>
               <button type="button" class="btn-square btn-square-sm btn-square-ghost" data-sr-refresh ${busy ? "disabled" : ""}>${state.skillsBusy ? "Refreshing…" : "Refresh"}</button>
-              ${state.skillsFeedback ? chipMarkup(state.skillsFeedback, state.skillsFeedback.startsWith("REJECTED") ? "fail" : "pass") : ""}
+              ${syncedTime ? `<span class="helper-line mono">Synced ${esc(syncedTime)}</span>` : ""}
+              ${state.skillsFeedback ? chipMarkup(state.skillsFeedback, state.skillsFeedback.startsWith("REJECTED") || state.skillsFeedback.startsWith("STALE") ? "fail" : "pass") : ""}
             </div>
             <div class="ws-tabs" role="tablist" aria-label="Skill review filter">
-              <button type="button" class="ws-tab" role="tab" data-sr-tab="active" aria-selected="${tab === "active"}">Active &amp; Parked (${state.skillsActive.length})</button>
-              <button type="button" class="ws-tab" role="tab" data-sr-tab="retired" aria-selected="${tab === "retired"}">Retired (${state.skillsRetired.length})</button>
+              <button type="button" class="ws-tab" role="tab" data-sr-tab="active" aria-selected="${tab === "active"}">Active &amp; Parked (${activeTotal})</button>
+              <button type="button" class="ws-tab" role="tab" data-sr-tab="retired" aria-selected="${tab === "retired"}">Retired (${retiredTotal})</button>
             </div>
             ${state.skillsError ? `<div role="alert" style="display:flex;align-items:center;gap:8px;"><span class="v-chip is-fail">REVIEW ERROR</span><span class="helper-line" style="color:#be123c;">${esc(state.skillsError)}</span></div>` : ""}
           </div>
           <div class="ws-panel" role="tabpanel" aria-label="Skills list">
             <div class="sr-list">${cardsMarkup}</div>
+            ${memoryCardsMarkup}
           </div>
         `;
       }
@@ -7258,19 +7330,25 @@
         if (host) host.innerHTML = renderSkillReviewMarkup();
       }
 
-      async function loadRepoSkills() {
+      async function loadRepoSkills(opts) {
+        const silent = Boolean(opts && opts.silent);
         if (!state.selectedRepo || !state.selectedRepo.includes("/")) {
           state.skillsActive = [];
           state.skillsRetired = [];
+          state.skillsMemories = [];
+          state.skillsSyncedAt = "";
+          state.skillsSpaceId = "";
           state.skillsLoadedFor = "";
           refreshSkillReview();
           return;
         }
         const [owner, repo] = state.selectedRepo.split("/", 2);
         const targetRepo = state.selectedRepo;
-        state.skillsBusy = true;
-        state.skillsError = "";
-        refreshSkillReview();
+        if (!silent) {
+          state.skillsBusy = true;
+          state.skillsError = "";
+          refreshSkillReview();
+        }
         try {
           const res = await fetch(`/api/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/skills`, {
             cache: "no-store",
@@ -7281,22 +7359,67 @@
           if (state.selectedRepo !== targetRepo) return;
           state.skillsActive = Array.isArray(body.skills) ? body.skills : [];
           state.skillsRetired = Array.isArray(body.retired) ? body.retired : [];
+          state.skillsMemories = Array.isArray(body.synced_memories) ? body.synced_memories : [];
+          state.skillsSyncedAt = typeof body.synced_at === "string" ? body.synced_at : new Date().toISOString();
+          state.skillsSpaceId = typeof body.space_id === "string" ? body.space_id : "";
           state.skillsLoadedFor = targetRepo;
         } catch (err) {
           if (state.selectedRepo !== targetRepo) return;
+          if (!silent) {
+            const msg = String((err && err.message) || err);
+            state.skillsError = msg;
+            pushWarning({
+              id: "sr-load-err",
+              level: "error",
+              title: "Could not load skills for review",
+              source: `/api/repos/${owner}/${repo}/skills`,
+              detail: msg,
+              recovery: "Confirm GitHub access and GENIFFY_API_KEY configuration, then click Refresh."
+            }, true);
+          }
+        } finally {
+          if (!silent) state.skillsBusy = false;
+          refreshSkillReview();
+        }
+      }
+
+      async function invalidateSkillMemory(memoryId) {
+        if (!state.selectedRepo || !state.selectedRepo.includes("/")) return;
+        const [owner, repo] = state.selectedRepo.split("/", 2);
+        state.skillsMemoryActionId = Number(memoryId);
+        state.skillsFeedback = "";
+        state.skillsError = "";
+        refreshSkillReview();
+        let ok = false;
+        try {
+          const res = await fetch(`/api/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/memories/${encodeURIComponent(memoryId)}/invalidate`, {
+            method: "POST",
+            credentials: "same-origin",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ reason: "Marked stale from MEMcode Skill Review Queue." })
+          });
+          const body = await parseJsonSafe(res);
+          if (!res.ok) throw new Error(formatApiError(body, res.status));
+          state.skillsFeedback = `STALE #${memoryId}`;
+          state.exportData = null;
+          ok = true;
+        } catch (err) {
           const msg = String((err && err.message) || err);
           state.skillsError = msg;
           pushWarning({
-            id: "sr-load-err",
+            id: "sr-inv-err",
             level: "error",
-            title: "Could not load skills for review",
-            source: `/api/repos/${owner}/${repo}/skills`,
+            title: `Could not mark memory #${memoryId} stale`,
+            source: `/api/repos/${owner}/${repo}/memories/${memoryId}/invalidate`,
             detail: msg,
-            recovery: "Confirm GitHub access and GENIFFY_API_KEY configuration, then click Refresh."
+            recovery: "Refresh the review queue and try again."
           }, true);
         } finally {
-          state.skillsBusy = false;
+          state.skillsMemoryActionId = null;
           refreshSkillReview();
+        }
+        if (ok) {
+          await Promise.all([loadRepoSkills(), loadRepoMemories()]);
         }
       }
 
@@ -7792,6 +7915,7 @@
                 <h2 class="sheet-title" id="h-lc">How a Fix Becomes Trusted</h2>
                 <p class="sheet-desc">Interactive governance pipeline from proposal through invalidation.</p>
               </div>
+              <a class="btn-square btn-square-sm btn-square-ghost" href="#skill-review">Jump to Skill Review</a>
             </div>
             <div class="stepper" role="tablist" aria-label="Skill lifecycle" id="stage-tabs">
               ${stages.map((s, idx) => {
@@ -7960,7 +8084,15 @@
           const inAppLink = e.target.closest("a[href^='#']");
           if (inAppLink && !inAppLink.hasAttribute("data-go") && appEl.contains(inAppLink)) {
             const hashId = (inAppLink.getAttribute("href") || "").replace(/^#/, "");
-            if (LM_SCREEN_LABELS[hashId]) {
+            if (hashId === "skill-review") {
+              e.preventDefault();
+              setLmScreen("lifecycle", false);
+              try { window.history.pushState({}, "", "#skill-review"); } catch (_err) { /* ignore */ }
+              requestAnimationFrame(() => {
+                const target = document.getElementById("skill-review");
+                if (target) target.scrollIntoView({ behavior: "smooth", block: "start" });
+              });
+            } else if (LM_SCREEN_LABELS[hashId]) {
               e.preventDefault();
               setLmScreen(hashId, true);
             }
@@ -8115,6 +8247,9 @@
         state.handoffFeedback = "";
         state.skillsActive = [];
         state.skillsRetired = [];
+        state.skillsMemories = [];
+        state.skillsSyncedAt = "";
+        state.skillsSpaceId = "";
         state.skillsLoadedFor = "";
         state.skillsFeedback = "";
         state.skillsError = "";
@@ -8148,6 +8283,12 @@
           if (sid > 0 && (act === "approve" || act === "reject")) {
             await submitSkillReview(sid, act);
           }
+          return;
+        }
+        const srInvBtn = e.target.closest("[data-sr-invalidate]");
+        if (srInvBtn) {
+          const mid = Number(srInvBtn.getAttribute("data-sr-invalidate"));
+          if (mid > 0) await invalidateSkillMemory(mid);
           return;
         }
         const wsTabBtn = e.target.closest("[data-ws-tab]");
@@ -8310,6 +8451,7 @@
             state.handoffNext = "";
             state.handoffBroken = "";
             state.exportData = null;
+            state.skillsLoadedFor = "";
             savedOk = true;
           } catch (err) {
             pushWarning({
@@ -8408,6 +8550,7 @@
             state.noteTask = "";
             state.noteText = "";
             state.exportData = null;
+            state.skillsLoadedFor = "";
             await loadRepoMemories();
           } catch (err) {
             pushWarning({
@@ -8440,6 +8583,7 @@
             const body = await parseJsonSafe(res);
             if (!res.ok) throw new Error(body.detail || `HTTP ${res.status}`);
             state.exportData = null;
+            state.skillsLoadedFor = "";
             await loadRepoMemories();
           } catch (err) {
             pushWarning({
@@ -8810,7 +8954,13 @@
           inspectPayloadWarnings(data);
           scheduleAutoRefresh();
           fetchApiStatus();
-          if (initialView === "app" && initialHash && LM_SCREEN_LABELS[initialHash]) {
+          if (initialView === "app" && initialHash === "skill-review") {
+            setLmScreen("lifecycle", false);
+            requestAnimationFrame(() => {
+              const target = document.getElementById("skill-review");
+              if (target) target.scrollIntoView({ behavior: "auto", block: "start" });
+            });
+          } else if (initialView === "app" && initialHash && LM_SCREEN_LABELS[initialHash]) {
             setLmScreen(initialHash, false);
           } else if (initialHash && initialHash !== "landing" && initialHash !== "signin" && initialHash !== "top") {
             const target = document.getElementById(initialHash);

@@ -793,6 +793,36 @@ def test_skill_review_endpoints_auth_scrub_and_actions(monkeypatch: pytest.Monke
                     ]
                 },
             )
+        if request.url.path == "/v1/memories":
+            return httpx.Response(
+                200,
+                headers={"X-Request-ID": "req_skills_mems"},
+                json={
+                    "memories": [
+                        {
+                            "id": 21,
+                            "text": "VERIFIED WORKING FIX (exit_code=0): preserve explicit None fields",
+                            "kind": "note",
+                            "status": "current",
+                            "source": {"labels": {"kind": "working_fix"}},
+                        },
+                        {
+                            "id": 22,
+                            "text": "[DEAD END] sort_keys=True broke nested list order with Bearer sk_live_9876543210abcdef987654",
+                            "kind": "note",
+                            "status": "current",
+                            "source": {"labels": {"kind": "dead_end"}},
+                        },
+                        {
+                            "id": 23,
+                            "text": "STALE: old_helper removed in v2",
+                            "kind": "note",
+                            "status": "current",
+                            "source": {"labels": {"kind": "note"}},
+                        },
+                    ]
+                },
+            )
         if request.url.path in ("/v1/skills/7/review", "/v1/skills/8/review"):
             payload = json.loads(request.content.decode("utf-8"))
             review_calls.append({"path": request.url.path, "body": payload})
@@ -823,7 +853,22 @@ def test_skill_review_endpoints_auth_scrub_and_actions(monkeypatch: pytest.Monke
             body = resp.json()
             assert len(body["skills"]) == 1
             assert len(body["retired"]) == 1
+            assert len(body["synced_memories"]) == 3
+            assert body["counts"] == {
+                "active_skills": 1,
+                "retired_skills": 1,
+                "active_memories": 1,
+                "retired_memories": 2,
+                "total_active": 2,
+                "total_retired": 3,
+            }
+            assert body["synced_at"]
+            by_id = {m["id"]: m for m in body["synced_memories"]}
+            assert by_id[21]["bucket"] == "active" and by_id[21]["status"] == "verified"
+            assert by_id[22]["bucket"] == "retired" and by_id[22]["status"] == "dead_end"
+            assert by_id[23]["bucket"] == "retired" and by_id[23]["status"] == "stale"
             assert "sk_live_1234567890abcdef123456" not in json.dumps(body)
+            assert "sk_live_9876543210abcdef987654" not in json.dumps(body)
             assert "gho_super_secret_token_999" not in json.dumps(body)
             assert "gnf_test_server_secret_123456" not in json.dumps(body)
             assert "req_skills_list" in body["x_request_ids"]
