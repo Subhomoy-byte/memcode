@@ -1421,3 +1421,217 @@ def test_production_remote_mcp_tokens_and_jsonrpc_workflow(monkeypatch: pytest.M
     finally:
         memory.set_test_http_client(None)
         memory.clear_audit_log()
+
+
+def test_memory_buffer_eliminates_indexing_and_invalidation_lag(monkeypatch: pytest.MonkeyPatch) -> None:
+    _set_server_env(monkeypatch)
+    monkeypatch.setenv("SUPABASE_URL", "https://example.supabase.co")
+    monkeypatch.setenv("SUPABASE_SERVICE_ROLE_KEY", "srv_test_key")
+
+    _, _, demo_space = live_api._validate_repo("alice", "demo")  # noqa: SLF001
+    buffer_store: list[dict] = []
+    secret_canary = "sk-test-BUFCANARY1234567890"
+    raw_tok = "mc_tok_test_buffer_lag_1234567890"
+    tok_row = {
+        "id": "33333333-3333-3333-3333-333333333333",
+        "user_id": "11111111-1111-1111-1111-111111111111",
+        "repo_full_name": "alice/demo",
+        "space_id": demo_space,
+        "label": "lag-test",
+        "revoked_at": None,
+    }
+
+    async def fake_buf_insert(**kwargs):
+        scrubbed, _ = memory.scrub_secrets(kwargs["text"])
+        buffer_store.insert(
+            0,
+            {
+                "id": f"00000000-0000-0000-0000-{len(buffer_store) + 1:012d}",
+                "space_id": kwargs["space_id"],
+                "repo_full_name": kwargs["repo_full_name"],
+                "kind": kwargs["kind"],
+                "task": kwargs.get("task", "general"),
+                "text": scrubbed,
+                "source_id": kwargs.get("source_id"),
+                "memory_id": kwargs.get("memory_id"),
+                "via": kwargs.get("via", "mcp"),
+                "meta": memory._normalize_labels(kwargs.get("meta")),  # noqa: SLF001
+            },
+        )
+
+    async def fake_buf_list(space_id: str, *, limit: int = 40):
+        return [r for r in buffer_store if r["space_id"] == space_id][:limit]
+
+    # Simulate Geniffy lag: briefing returns empty until indexed, memories still holds old #77
+    stale_phase = {"active": False}
+
+    def geniffy_handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/v1/briefing":
+            if stale_phase["active"]:
+                return httpx.Response(
+                    200,
+                    headers={"X-Request-ID": "req_lag_br_old"},
+                    json={"briefing": "The user fixed canonicalize_event with _clean_v1."},
+                )
+            return httpx.Response(200, headers={"X-Request-ID": "req_lag_br_empty"}, json={"briefing": ""})
+        if request.url.path == "/v1/memories" and request.method == "POST":
+            payload = json.loads(request.content.decode("utf-8"))
+            return httpx.Response(
+                201,
+                headers={"X-Request-ID": "req_lag_add"},
+                json={"source": {"id": "src_lag_1", "kind": "note", "title": payload.get("title", ""), "status": "queued"}},
+            )
+        if request.url.path == "/v1/memories" and request.method == "GET":
+            return httpx.Response(
+                200,
+                headers={"X-Request-ID": "req_lag_mems"},
+                json={
+                    "memories": [
+                        {
+                            "id": 77,
+                            "text": "Fix uses _clean_v1 recursively omitting None.",
+                            "kind": "detail",
+                            "status": "current",
+                            "source": {"labels": {"kind": "working_fix"}},
+                        }
+                    ]
+                },
+            )
+        if request.url.path == "/v1/memories/77" and request.method == "PATCH":
+            return httpx.Response(200, headers={"X-Request-ID": "req_lag_patch"}, json={"ok": True})
+        if request.url.path == "/v1/skills":
+            return httpx.Response(200, headers={"X-Request-ID": "req_lag_skills"}, json={"skills": []})
+        if request.url.path == "/v1/skills/retired":
+            return httpx.Response(200, headers={"X-Request-ID": "req_lag_skills_ret"}, json={"skills": []})
+        if "/v1/sessions/" in request.url.path:
+            return httpx.Response(200, headers={"X-Request-ID": "req_lag_sess"}, json={"source": {"id": "sess_lag", "kind": "session", "title": "t", "status": "queued"}})
+        return httpx.Response(404, json={"error": {"message": "not found"}})
+
+    mock_geniffy = httpx.Client(
+        transport=httpx.MockTransport(geniffy_handler),
+        event_hooks={"request": [memory._record_request_start], "response": [memory._record_response_audit]},  # noqa: SLF001
+    )
+    cookie = live_api._seal_session({  # noqa: SLF001
+        "login": "alice",
+        "gh_token": "gho_secret_token_value_123",
+        "user_id": "11111111-1111-1111-1111-111111111111",
+    })
+    client = TestClient(live_api.app)
+    client.cookies.set(live_api.SESSION_COOKIE, cookie)
+    headers = {"Authorization": f"Bearer {raw_tok}"}
+
+    memory.clear_audit_log()
+    memory.set_test_http_client(mock_geniffy)
+    try:
+        with (
+            patch.object(live_api, "_verify_repo_access", new=AsyncMock(return_value={"default_branch": "main"})),
+            patch.object(live_api, "_sb_lookup_active_agent_token", new=AsyncMock(return_value=tok_row)),
+            patch.object(live_api, "_sb_insert_memory_buffer", side_effect=fake_buf_insert),
+            patch.object(live_api, "_sb_list_memory_buffer", side_effect=fake_buf_list),
+            patch.object(live_api, "_sb_touch_agent_token", new=AsyncMock()),
+            patch.object(live_api, "_sb_upsert_connected_repo", new=AsyncMock()),
+            patch.object(live_api, "_sb_log_audit", new=AsyncMock()),
+        ):
+            # 1. Cold space still abstains cleanly
+            cold = client.post("/api/mcp", headers=headers, json={
+                "jsonrpc": "2.0", "id": 1, "method": "tools/call",
+                "params": {"name": "memcode_recall", "arguments": {"cue": "canonicalize_event cancelled_at"}},
+            }).json()["result"]["content"][0]["text"]
+            assert "No sufficiently relevant memories" in cold
+
+            # 2. Write dead end (with secret canary), verified fix, handoff while Geniffy returns EMPTY briefing
+            client.post("/api/mcp", headers=headers, json={
+                "jsonrpc": "2.0", "id": 2, "method": "tools/call",
+                "params": {
+                    "name": "memcode_log_dead_end",
+                    "arguments": {
+                        "summary": f"Tried sort_keys=True in canonicalize_event with {secret_canary}",
+                        "error_output": "AssertionError: cancelled_at in meta",
+                        "task": "canonicalize_event",
+                    },
+                },
+            })
+            client.post("/api/mcp", headers=headers, json={
+                "jsonrpc": "2.0", "id": 3, "method": "tools/call",
+                "params": {
+                    "name": "memcode_save_verified_fix",
+                    "arguments": {
+                        "error_output": "AssertionError: cancelled_at in meta",
+                        "fix_summary": "Use _clean_v1 recursively omitting None",
+                        "command": "python -m pytest -q",
+                        "exit_code": 0,
+                        "commit_hash": "a48db81",
+                        "task": "canonicalize_event",
+                    },
+                },
+            })
+            client.post("/api/mcp", headers=headers, json={
+                "jsonrpc": "2.0", "id": 4, "method": "tools/call",
+                "params": {
+                    "name": "memcode_handoff",
+                    "arguments": {
+                        "done": "canonicalize_event fixed with _clean_v1",
+                        "next_step": "Check MEMCODE_CANONICAL_MODE=v2",
+                        "broken": "sort_keys=True dead end",
+                    },
+                },
+            })
+
+            # Verify zero secrets entered the buffer
+            assert secret_canary not in json.dumps(buffer_store)
+
+            # 3. Immediate recall returns ALL THREE before Geniffy indexes!
+            imm = client.post("/api/mcp", headers=headers, json={
+                "jsonrpc": "2.0", "id": 5, "method": "tools/call",
+                "params": {"name": "memcode_recall", "arguments": {"cue": "canonicalize_event cancelled_at _clean_v1"}},
+            }).json()["result"]["content"][0]["text"]
+            assert "<memory>" in imm and "</memory>" in imm
+            assert "[DEAD END]" in imm
+            assert "VERIFIED WORKING FIX" in imm
+            assert "_clean_v1" in imm
+            assert "MEMCODE_CANONICAL_MODE=v2" in imm
+            assert secret_canary not in imm
+
+            # 4. Unrelated cue still abstains even when buffer is populated
+            unrelated = client.post("/api/mcp", headers=headers, json={
+                "jsonrpc": "2.0", "id": 6, "method": "tools/call",
+                "params": {"name": "memcode_recall", "arguments": {"cue": "stripe webhook invoice billing"}},
+            }).json()["result"]["content"][0]["text"]
+            assert "No sufficiently relevant memories" in unrelated
+
+            # 5. Invalidate memory #77 while Geniffy still returns old #77 and old _clean_v1 briefing
+            stale_phase["active"] = True
+            inv = client.post(
+                "/api/repos/alice/demo/memories/77/invalidate",
+                json={"reason": "_clean_v1 invalid on MEMCODE_CANONICAL_MODE=v2; use _clean_v2."},
+            )
+            assert inv.status_code == 200
+
+            # Recall immediately puts literal STALE: on top ahead of Geniffy prose
+            rec_stale = client.post("/api/mcp", headers=headers, json={
+                "jsonrpc": "2.0", "id": 7, "method": "tools/call",
+                "params": {"name": "memcode_recall", "arguments": {"cue": "canonicalize_event _clean_v1 MEMCODE_CANONICAL_MODE v2"}},
+            }).json()["result"]["content"][0]["text"]
+            assert "STALE: _clean_v1 invalid on MEMCODE_CANONICAL_MODE=v2; use _clean_v2." in rec_stale
+            assert rec_stale.index("STALE:") < rec_stale.index("The user fixed")
+
+            # memories endpoint immediately hides old #77 and surfaces STALE:
+            mems_body = client.get("/api/repos/alice/demo/memories").json()["memories"]
+            assert all(m.get("id") != 77 for m in mems_body)
+            assert any(m.get("status") == "invalidated" and m.get("live_buffer") is True and "STALE:" in m.get("text", "") for m in mems_body)
+
+            # skills endpoint immediately surfaces STALE: in retired bucket
+            skills_body = client.get("/api/repos/alice/demo/skills").json()
+            assert any(m.get("status") == "stale" and m.get("bucket") == "retired" and "STALE:" in m.get("text", "") for m in skills_body["synced_memories"])
+
+            # PR diff check immediately flags STALE: warning without waiting for Geniffy
+            chk = client.post(
+                "/api/repos/alice/demo/check",
+                json={"patch": "diff --git a/service.py b/service.py\n+++ b/service.py\n+return _clean_v1(event)\n"},
+            )
+            assert chk.status_code == 200
+            assert chk.json()["status"] == "warning"
+            assert any("STALE:" in str(f.get("text") or "") for f in chk.json()["findings"])
+    finally:
+        memory.set_test_http_client(None)
+        memory.clear_audit_log()

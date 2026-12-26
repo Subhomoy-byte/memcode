@@ -7880,8 +7880,8 @@
                   ${state.repoMemories.length ? state.repoMemories.map((m) => `
                     <div class="ws-mem-item">
                       <div class="ws-row">
-                        ${chipMarkup(((m.labels && m.labels.kind) || m.kind || "MEMORY").toUpperCase(), "active")}
-                        <button type="button" class="btn-square btn-square-sm btn-square-ghost" data-ws-invalidate="${esc(m.id)}" ${state.wsBusy ? "disabled" : ""}>Mark stale</button>
+                        ${chipMarkup(((m.labels && m.labels.kind) || m.kind || "MEMORY").toUpperCase(), m.status === "invalidated" ? "fail" : (m.live_buffer ? "warn" : "active"))}
+                        <button type="button" class="btn-square btn-square-sm btn-square-ghost" data-ws-invalidate="${esc(m.id)}" ${(state.wsBusy || m.live_buffer || !(Number(m.id) > 0)) ? "disabled" : ""}>${m.status === "invalidated" ? "Stale" : (m.live_buffer ? "Syncing…" : "Mark stale")}</button>
                       </div>
                       <p class="helper-line mono" style="color:#ededed;font-size:12px;">${esc(m.text || "")}</p>
                     </div>
@@ -8167,16 +8167,17 @@
               const tone = status === "stale" || status === "dead_end" ? "fail" : status === "verified" ? "pass" : status === "handoff" ? "warn" : "active";
               const badge = status === "dead_end" ? "DEAD END" : status.toUpperCase();
               const isStale = status === "stale";
+              const isBuffered = Boolean(m.live_buffer) || !(Number(mid) > 0);
               const isActing = state.skillsMemoryActionId === mid;
               return `
                 <article class="ws-mem-item" data-sr-mem="${esc(mid)}">
                   <div class="ws-row">
                     <div class="sr-meta">
                       ${chipMarkup(badge, tone)}
-                      ${chipMarkup("AGENT SYNC", "active")}
+                      ${chipMarkup(isBuffered ? "LIVE SYNC" : "AGENT SYNC", isBuffered ? "warn" : "active")}
                       <span class="helper-line mono">#${esc(mid)}</span>
                     </div>
-                    <button type="button" class="btn-square btn-square-sm btn-square-ghost" data-sr-invalidate="${esc(mid)}" ${busy || isStale ? "disabled" : ""}>${isActing ? "Updating…" : (isStale ? "Stale" : "Mark stale")}</button>
+                    <button type="button" class="btn-square btn-square-sm btn-square-ghost" data-sr-invalidate="${esc(mid)}" ${busy || isStale || isBuffered ? "disabled" : ""}>${isActing ? "Updating…" : (isStale ? "Stale" : (isBuffered ? "Syncing…" : "Mark stale"))}</button>
                   </div>
                   <p class="helper-line mono" style="color:#1f2937;font-size:12px;">${esc(m.text || "")}</p>
                 </article>
