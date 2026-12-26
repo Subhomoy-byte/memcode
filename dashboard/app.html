@@ -3111,6 +3111,198 @@
       }
     }
 
+    /* Slide-in Auto-Suggested Note side pop-up */
+    .note-suggest-popup {
+      position: fixed;
+      right: 20px;
+      bottom: 20px;
+      z-index: 95;
+      width: min(400px, calc(100vw - 28px));
+      max-height: min(78vh, 540px);
+      display: flex;
+      flex-direction: column;
+      background: #ffffff;
+      color: #181816;
+      border: 1px solid #d9d9d2;
+      border-radius: 14px;
+      box-shadow: 0 22px 48px rgba(15, 23, 42, 0.18), 0 4px 12px rgba(15, 23, 42, 0.08);
+      overflow: hidden;
+      animation: suggestSlideIn 240ms cubic-bezier(0.22, 1, 0.36, 1) both;
+    }
+
+    .note-suggest-popup[hidden] {
+      display: none !important;
+    }
+
+    @keyframes suggestSlideIn {
+      from { opacity: 0; transform: translateX(28px) translateY(8px) scale(0.98); }
+      to { opacity: 1; transform: translateX(0) translateY(0) scale(1); }
+    }
+
+    .note-suggest-head {
+      padding: 13px 16px;
+      background: #fafaf7;
+      border-bottom: 1px solid #ebebe5;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .note-suggest-title-wrap {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+
+    .note-suggest-title {
+      margin: 0;
+      font-size: 14px;
+      font-weight: 600;
+      color: #141413;
+      white-space: nowrap;
+    }
+
+    .note-suggest-body {
+      padding: 14px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      overflow-y: auto;
+    }
+
+    .note-suggest-reason {
+      margin: 0;
+      font-size: 11.5px;
+      line-height: 1.45;
+      color: #565651;
+      background: #f5f5f0;
+      border: 1px solid #e7e7e0;
+      border-radius: 8px;
+      padding: 8px 10px;
+    }
+
+    .note-suggest-body .ws-field {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .note-suggest-body .ws-label {
+      font-size: 11px;
+      font-weight: 600;
+      color: #565651;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+
+    .note-suggest-body .ws-select,
+    .note-suggest-body .ws-input,
+    .note-suggest-body .ws-textarea {
+      width: 100%;
+      background: #ffffff;
+      color: #181816;
+      border: 1px solid #dcdcd5;
+      border-radius: 8px;
+      padding: 8px 10px;
+      font-size: 12.5px;
+      line-height: 1.4;
+      font-family: inherit;
+    }
+
+    .note-suggest-body .ws-textarea {
+      min-height: 108px;
+      resize: vertical;
+      font-family: var(--font-mono);
+      font-size: 11.5px;
+    }
+
+    .note-suggest-foot {
+      padding: 12px 16px;
+      background: #fafaf7;
+      border-top: 1px solid #ebebe5;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .note-suggest-err {
+      margin: 0;
+      font-size: 11.5px;
+      color: #be123c;
+    }
+
+    .note-suggest-popup .btn-square {
+      background: #181816;
+      color: #ffffff;
+      border: 1px solid #181816;
+      border-radius: 8px;
+      box-shadow: none;
+      font-weight: 500;
+      animation: none !important;
+      filter: none !important;
+    }
+
+    .note-suggest-popup .btn-square::before,
+    .note-suggest-popup .btn-square::after {
+      display: none !important;
+    }
+
+    .note-suggest-popup .btn-square:hover:not(:disabled) {
+      background: #2f2f2b;
+      border-color: #2f2f2b;
+      color: #ffffff;
+    }
+
+    .note-suggest-popup .btn-square-ghost {
+      background: #ffffff;
+      color: #34342f;
+      border: 1px solid #dfdfd9;
+    }
+
+    .note-suggest-popup .btn-square-ghost:hover:not(:disabled) {
+      background: #f4f4f0;
+      border-color: #cfcfc8;
+      color: #141413;
+    }
+
+    .note-suggest-popup .v-chip.is-fail {
+      background: #fff1f2;
+      border-color: #fecdd3;
+      color: #be123c;
+    }
+
+    .note-suggest-popup .v-chip.is-pass {
+      background: #ecfdf5;
+      border-color: #a7f3d0;
+      color: #047857;
+    }
+
+    .note-suggest-popup .v-chip.is-active {
+      background: #eff6ff;
+      border-color: #bfdbfe;
+      color: #1d4ed8;
+    }
+
+    .note-suggest-popup .v-chip.is-warn {
+      background: #fffbeb;
+      border-color: #fde68a;
+      color: #92400e;
+    }
+
+    @media (max-width: 640px) {
+      .note-suggest-popup {
+        left: 12px;
+        right: 12px;
+        bottom: 12px;
+        width: auto;
+        max-height: 80vh;
+      }
+    }
+
     /* ---- Light Theme Overrides for Existing Dashboard Sections & Live Workspace ---- */
     #view-app .sheet {
       background: #ffffff;
@@ -5420,6 +5612,9 @@
     </button>
   </aside>
 
+  <!-- Slide-in side pop-up for auto-detected structured note review -->
+  <aside class="note-suggest-popup" id="note-suggest-popup" role="dialog" aria-labelledby="note-suggest-title" aria-modal="false" hidden></aside>
+
   <script>
     (function () {
       "use strict";
@@ -5433,6 +5628,7 @@
       const signinCardEl = document.getElementById("signin-card");
       const warnPopupEl = document.getElementById("warn-popup");
       const warnTabEl = document.getElementById("warn-tab");
+      const noteSuggestEl = document.getElementById("note-suggest-popup");
       const mobileMenuEl = document.getElementById("mobile-menu");
       const mobileMenuLinksEl = document.getElementById("mobile-menu-links");
       const mobileMenuFooterEl = document.getElementById("mobile-menu-footer");
@@ -5474,6 +5670,10 @@
         noteKind: "dead_end",
         noteTask: "",
         noteText: "",
+        noteSuggestion: null,
+        noteSuggestOpen: false,
+        noteSuggestBusy: false,
+        noteSuggestError: "",
         importRepoDraft: "",
         importFeedback: "",
         importError: "",
@@ -7414,6 +7614,7 @@
                 </div>
                 <div class="btn-row">
                   <button type="button" class="btn-square" data-ws-save-note ${state.wsBusy ? "disabled" : ""}>${state.wsBusy ? "Saving…" : "Save note"}</button>
+                  <button type="button" class="btn-square btn-square-sm btn-square-ghost" data-ws-suggest-note ${state.wsBusy || state.noteSuggestBusy ? "disabled" : ""}>${state.noteSuggestBusy ? "Detecting…" : "Auto-detect note"}</button>
                   ${state.saveFeedback ? chipMarkup(state.saveFeedback, "pass") : ""}
                 </div>
               </div>
@@ -8731,6 +8932,126 @@
         }
       });
 
+      function suggestBasisBadge(basis) {
+        const b = String(basis || "");
+        if (b.includes("warning")) return { label: "WARNING MATCH", kind: "fail" };
+        if (b.includes("latest_commit")) return { label: "LATEST COMMIT", kind: "active" };
+        if (b.includes("last_check")) return { label: "LAST CHECK", kind: "pass" };
+        return { label: "REPO CONTEXT", kind: "warn" };
+      }
+
+      function renderNoteSuggestPopup() {
+        if (!noteSuggestEl) return;
+        const sg = state.noteSuggestion;
+        if (!state.noteSuggestOpen || !sg || !state.selectedRepo || sg.repo !== state.selectedRepo) {
+          noteSuggestEl.hidden = true;
+          return;
+        }
+        const badge = suggestBasisBadge(sg.source_basis);
+        const scrubbedBadge = Array.isArray(sg.redacted_secrets) && sg.redacted_secrets.length
+          ? `<span class="v-chip is-warn"><span class="v-chip-dot"></span><span>SECRETS SCRUBBED</span></span>`
+          : "";
+        noteSuggestEl.innerHTML = `
+          <div class="note-suggest-head">
+            <div class="note-suggest-title-wrap">
+              <h2 class="note-suggest-title" id="note-suggest-title">Suggested note</h2>
+              ${chipMarkup(badge.label, badge.kind)}
+            </div>
+            <button type="button" class="btn-square btn-square-sm btn-square-ghost" data-suggest-decline aria-label="Close suggested note" style="padding:4px 8px;">${SVG.close}</button>
+          </div>
+          <div class="note-suggest-body">
+            <p class="note-suggest-reason">${esc(sg.reason || `Auto-detected for ${sg.repo}.`)}${scrubbedBadge ? ` ${scrubbedBadge}` : ""}</p>
+            <div class="ws-field">
+              <label class="ws-label" for="suggest-note-kind">Entry type</label>
+              <select class="ws-select" id="suggest-note-kind">
+                <option value="dead_end" ${sg.kind === "dead_end" ? "selected" : ""}>Failed idea (dead end)</option>
+                <option value="note" ${sg.kind === "note" ? "selected" : ""}>Team note</option>
+                <option value="handoff" ${sg.kind === "handoff" ? "selected" : ""}>Handoff note</option>
+              </select>
+            </div>
+            <div class="ws-field">
+              <label class="ws-label" for="suggest-note-task">Short topic</label>
+              <input class="ws-input" id="suggest-note-task" maxlength="80" value="${esc(sg.task || "")}" />
+            </div>
+            <div class="ws-field">
+              <label class="ws-label" for="suggest-note-text">Suggested details</label>
+              <textarea class="ws-textarea" id="suggest-note-text">${esc(sg.text || "")}</textarea>
+            </div>
+            ${state.noteSuggestError ? `<p class="note-suggest-err" role="alert">${esc(state.noteSuggestError)}</p>` : ""}
+          </div>
+          <div class="note-suggest-foot">
+            <div class="btn-row">
+              <button type="button" class="btn-square btn-square-sm btn-square-ghost" data-suggest-decline ${state.noteSuggestBusy ? "disabled" : ""}>Decline</button>
+              <button type="button" class="btn-square btn-square-sm btn-square-ghost" data-suggest-edit ${state.noteSuggestBusy ? "disabled" : ""}>Edit manually</button>
+            </div>
+            <button type="button" class="btn-square btn-square-sm" data-suggest-accept ${state.noteSuggestBusy ? "disabled" : ""}>${state.noteSuggestBusy ? "Saving…" : "Accept & save"}</button>
+          </div>
+        `;
+        noteSuggestEl.hidden = false;
+      }
+
+      function openSuggestedNote(suggestion) {
+        if (!suggestion || !state.selectedRepo || suggestion.repo !== state.selectedRepo) return;
+        state.noteSuggestion = {
+          repo: suggestion.repo,
+          kind: ["dead_end", "note", "handoff"].includes(suggestion.kind) ? suggestion.kind : "note",
+          task: String(suggestion.task || "repo_update"),
+          text: String(suggestion.text || ""),
+          source_basis: suggestion.source_basis || "",
+          source_label: suggestion.source_label || "",
+          reason: suggestion.reason || "",
+          redacted_secrets: Array.isArray(suggestion.redacted_secrets) ? suggestion.redacted_secrets : []
+        };
+        state.noteSuggestError = "";
+        state.noteSuggestOpen = true;
+        renderNoteSuggestPopup();
+      }
+
+      function closeSuggestedNote() {
+        state.noteSuggestOpen = false;
+        state.noteSuggestError = "";
+        state.noteSuggestion = null;
+        renderNoteSuggestPopup();
+      }
+
+      async function autoDetectRepoNote() {
+        if (!state.selectedRepo || !state.selectedRepo.includes("/")) return;
+        const targetRepo = state.selectedRepo;
+        const [owner, repo] = targetRepo.split("/", 2);
+        const lastCheck = (state.checkResult && state.checkResult.repo === targetRepo) ? state.checkResult : null;
+        state.noteSuggestBusy = true;
+        state.noteSuggestError = "";
+        refreshWorkspace();
+        try {
+          const res = await fetch(`/api/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/suggest-note`, {
+            method: "POST",
+            credentials: "same-origin",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ last_check: lastCheck })
+          });
+          const body = await parseJsonSafe(res);
+          if (state.selectedRepo !== targetRepo) return;
+          if (!res.ok) throw new Error(formatApiError(body, res.status));
+          if (body && body.suggestion) {
+            state.noteSuggestBusy = false;
+            openSuggestedNote(body.suggestion);
+          }
+        } catch (err) {
+          pushWarning({
+            id: "ws-suggest-err",
+            level: "warning",
+            title: "Could not auto-detect a note",
+            source: `/api/repos/${owner}/${repo}/suggest-note`,
+            detail: String((err && err.message) || err),
+            recovery: "You can still fill out and save a note manually."
+          }, true);
+        } finally {
+          state.noteSuggestBusy = false;
+          refreshWorkspace();
+          if (state.noteSuggestOpen) renderNoteSuggestPopup();
+        }
+      }
+
       async function handleLogout() {
         try {
           await fetch("/api/auth/logout", { method: "POST", credentials: "same-origin" });
@@ -8749,6 +9070,11 @@
         state.importFeedback = "";
         state.importError = "";
         state.handoffFeedback = "";
+        state.noteSuggestion = null;
+        state.noteSuggestOpen = false;
+        state.noteSuggestBusy = false;
+        state.noteSuggestError = "";
+        renderNoteSuggestPopup();
         state.skillsActive = [];
         state.skillsRetired = [];
         state.skillsMemories = [];
@@ -8851,6 +9177,11 @@
             state.exportData = null;
             state.saveFeedback = "";
             state.handoffFeedback = "";
+        state.noteSuggestion = null;
+        state.noteSuggestOpen = false;
+        state.noteSuggestBusy = false;
+        state.noteSuggestError = "";
+        renderNoteSuggestPopup();
             imported = true;
           } catch (err) {
             const errMsg = String((err && err.message) || err);
@@ -8941,6 +9272,11 @@
           const handoffText = `done: ${doneText}\nnext: ${nextText}\nbroken: ${brokenText}`;
           state.wsBusy = true;
           state.handoffFeedback = "";
+        state.noteSuggestion = null;
+        state.noteSuggestOpen = false;
+        state.noteSuggestBusy = false;
+        state.noteSuggestError = "";
+        renderNoteSuggestPopup();
           refreshWorkspace();
           let savedOk = false;
           try {
@@ -9009,6 +9345,9 @@
             if (!res.ok) throw new Error(formatApiError(body, res.status));
             state.checkResult = body;
             await loadRepoInsights({ silent: true });
+            if (body && body.suggested_note) {
+              openSuggestedNote(body.suggested_note);
+            }
           } catch (err) {
             state.checkResult = { status: "error", detail: String((err && err.message) || err) };
             pushWarning({
@@ -9023,6 +9362,10 @@
             state.wsBusy = false;
             refreshWorkspace();
           }
+          return;
+        }
+        if (e.target.closest("[data-ws-suggest-note]") && state.selectedRepo) {
+          await autoDetectRepoNote();
           return;
         }
         if (e.target.closest("[data-ws-save-note]") && state.selectedRepo) {
@@ -9297,12 +9640,17 @@
           state.selectedRepo = e.target.value;
           state.checkResult = null;
           state.saveFeedback = "";
-          state.handoffFeedback = "";
+            state.handoffFeedback = "";
           state.exportData = null;
           state.repoMemories = [];
           state.repoInsights = null;
           state.repoInsightsFor = "";
           state.repoInsightsError = "";
+          state.noteSuggestion = null;
+          state.noteSuggestOpen = false;
+          state.noteSuggestBusy = false;
+          state.noteSuggestError = "";
+          renderNoteSuggestPopup();
           state.skillsLoadedFor = "";
           state.skillsFeedback = "";
           state.skillsError = "";
@@ -9410,7 +9758,80 @@
         renderWarningDock();
       });
 
+      if (noteSuggestEl) {
+        noteSuggestEl.addEventListener("input", (e) => {
+          if (!state.noteSuggestion) return;
+          if (e.target.id === "suggest-note-task") state.noteSuggestion.task = e.target.value;
+          if (e.target.id === "suggest-note-text") state.noteSuggestion.text = e.target.value;
+        });
+        noteSuggestEl.addEventListener("change", (e) => {
+          if (!state.noteSuggestion) return;
+          if (e.target.id === "suggest-note-kind") state.noteSuggestion.kind = e.target.value;
+        });
+        noteSuggestEl.addEventListener("click", async (e) => {
+          if (e.target.closest("[data-suggest-decline]")) {
+            closeSuggestedNote();
+            return;
+          }
+          if (e.target.closest("[data-suggest-edit]") && state.noteSuggestion) {
+            const sg = state.noteSuggestion;
+            state.noteKind = sg.kind || "note";
+            state.noteTask = sg.task || "";
+            state.noteText = sg.text || "";
+            state.wsTab = "note";
+            closeSuggestedNote();
+            refreshWorkspace();
+            setLmScreen("workspace", true);
+            return;
+          }
+          if (e.target.closest("[data-suggest-accept]") && state.noteSuggestion && state.selectedRepo) {
+            const sg = state.noteSuggestion;
+            const kind = ["dead_end", "note", "handoff"].includes(sg.kind) ? sg.kind : "note";
+            const task = String(sg.task || "general").trim().slice(0, 80) || "general";
+            const text = String(sg.text || "").trim();
+            if (text.length < 3) {
+              state.noteSuggestError = "Add at least 3 characters before saving.";
+              renderNoteSuggestPopup();
+              return;
+            }
+            const [owner, repo] = state.selectedRepo.split("/", 2);
+            state.noteSuggestBusy = true;
+            state.noteSuggestError = "";
+            renderNoteSuggestPopup();
+            let savedOk = false;
+            try {
+              const res = await fetch(`/api/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/notes`, {
+                method: "POST",
+                credentials: "same-origin",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ kind, task, text })
+              });
+              const body = await parseJsonSafe(res);
+              if (!res.ok) throw new Error(formatApiError(body, res.status));
+              state.saveFeedback = "SAVED";
+              state.exportData = null;
+              state.skillsLoadedFor = "";
+              savedOk = true;
+            } catch (err) {
+              state.noteSuggestError = String((err && err.message) || err);
+            } finally {
+              state.noteSuggestBusy = false;
+            }
+            if (savedOk) {
+              closeSuggestedNote();
+              await Promise.all([loadRepoMemories(), loadRepoInsights({ silent: true })]);
+            } else {
+              renderNoteSuggestPopup();
+            }
+          }
+        });
+      }
+
       document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape" && state.noteSuggestOpen) {
+          closeSuggestedNote();
+          return;
+        }
         if (e.key === "Escape" && state.warnPopupOpen) {
           state.warnPopupOpen = false;
           renderWarningDock();

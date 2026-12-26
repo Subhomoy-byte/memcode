@@ -1140,3 +1140,100 @@ def test_app_html_agent_insights_preserves_ui_schema_and_wires_live_repo_updates
     assert "loadRepoInsights" in html
     assert "activeInsightsData" in html
     assert "insightsReqSeq" in html
+
+
+def test_suggest_note_from_check_and_latest_commit_without_leaking_secrets(monkeypatch: pytest.MonkeyPatch) -> None:
+    _set_server_env(monkeypatch)
+    client = TestClient(live_api.app)
+    assert client.post("/api/repos/alice/demo/suggest-note", json={}).status_code == 401
+
+    cookie = live_api._seal_session({"login": "alice", "gh_token": "gho_secret_token_value_123"})  # noqa: SLF001
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/v1/briefing":
+            return httpx.Response(200, headers={"X-Request-ID": "req_br_s"}, json={"briefing": ""})
+        if request.url.path == "/v1/memories":
+            return httpx.Response(
+                200,
+                headers={"X-Request-ID": "req_mem_s"},
+                json={
+                    "memories": [
+                        {
+                            "id": 201,
+                            "text": "[DEAD END] sort_keys breaks nested payloads token sk-test-1234567890abcdef",
+                            "kind": "note",
+                            "status": "current",
+                            "source": {"labels": {"kind": "dead_end"}},
+                        }
+                    ]
+                },
+            )
+        return httpx.Response(404, json={"error": {"message": "not found"}})
+
+    mock_http = httpx.Client(
+        transport=httpx.MockTransport(handler),
+        event_hooks={"request": [memory._record_request_start], "response": [memory._record_response_audit]},  # noqa: SLF001
+    )
+    memory.clear_audit_log()
+    memory.set_test_http_client(mock_http)
+    try:
+        client.cookies.set(live_api.SESSION_COOKIE, cookie)
+        with (
+            patch.object(live_api, "_verify_repo_access", new=AsyncMock(return_value={"default_branch": "main"})),
+            patch.object(
+                live_api,
+                "_fetch_latest_commit_diff",
+                new=AsyncMock(
+                    return_value=(
+                        "diff --git a/demo-app/service.py b/demo-app/service.py\n"
+                        "+++ b/demo-app/service.py\n"
+                        "+return json.dumps(payload, sort_keys=True)\n",
+                        "alice/demo@abc1234",
+                    )
+                ),
+            ),
+        ):
+            # 1. Check Changes attaches a dead_end suggested_note on warning
+            r_warn = client.post(
+                "/api/repos/alice/demo/check",
+                json={"patch": "return json.dumps(payload, sort_keys=True)"},
+            )
+            assert r_warn.status_code == 200
+            sg_warn = r_warn.json()["suggested_note"]
+            assert sg_warn["kind"] == "dead_end"
+            assert sg_warn["task"] == "sort_keys"
+            assert sg_warn["source_basis"] == "last_check_warning"
+            assert "sk-test-1234567890abcdef" not in json.dumps(sg_warn)
+
+            # 2. Clean diff suggests handoff (never working_fix)
+            r_clean = client.post(
+                "/api/repos/alice/demo/check",
+                json={"patch": "diff --git a/src/greeter.py b/src/greeter.py\n+++ b/src/greeter.py\n+def hello(): pass\n"},
+            )
+            assert r_clean.status_code == 200
+            sg_clean = r_clean.json()["suggested_note"]
+            assert sg_clean["kind"] == "handoff"
+            assert sg_clean["kind"] != "working_fix"
+            assert sg_clean["task"] == "greeter"
+            assert sg_clean["source_basis"] == "last_check_clean"
+
+            # 3. Direct /suggest-note without last_check inspects latest commit diff
+            r_auto = client.post("/api/repos/alice/demo/suggest-note", json={})
+            assert r_auto.status_code == 200
+            sg_auto = r_auto.json()["suggestion"]
+            assert sg_auto["kind"] == "dead_end"
+            assert sg_auto["source_basis"] == "latest_commit_warning"
+            assert "alice/demo@abc1234" in sg_auto["text"]
+            assert "sk-test-1234567890abcdef" not in json.dumps(sg_auto)
+
+            # 4. Direct /suggest-note with last_check reuses last check immediately
+            r_last = client.post(
+                "/api/repos/alice/demo/suggest-note",
+                json={"last_check": r_clean.json()},
+            )
+            assert r_last.status_code == 200
+            assert r_last.json()["suggestion"]["source_basis"] == "last_check_clean"
+            assert r_last.json()["suggestion"]["kind"] == "handoff"
+    finally:
+        memory.set_test_http_client(None)
+        memory.clear_audit_log()

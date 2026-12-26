@@ -692,6 +692,10 @@ class CheckDiffRequest(BaseModel):
     ack_incident: Optional[str] = Field(default=None, max_length=200)
 
 
+class SuggestNoteRequest(BaseModel):
+    last_check: Optional[Dict[str, Any]] = Field(default=None)
+
+
 class ImportRepoRequest(BaseModel):
     url: str = Field(min_length=3, max_length=300)
 
@@ -1634,6 +1638,134 @@ async def repo_insights(owner: str, repo: str, request: Request) -> Dict[str, An
     }
 
 
+def _derive_short_topic(
+    *,
+    touched_files: List[str],
+    findings: List[Dict[str, Any]],
+    tokens: List[str],
+    repo: str,
+) -> str:
+    """Derive a clean, short snake_case topic from real diff files or matched terms."""
+    file_names = {Path(str(p)).name.lower() for p in touched_files if str(p).strip()}
+    file_stems = {Path(str(p)).stem.lower() for p in touched_files if str(p).strip()}
+    candidate = ""
+    # Prefer a specific code identifier (e.g. sort_keys) over generic path/filename tokens.
+    for f in findings:
+        terms = f.get("matched_terms") if isinstance(f.get("matched_terms"), list) else []
+        ident_terms = [
+            str(t).strip() for t in terms
+            if isinstance(t, str)
+            and len(str(t).strip()) >= 3
+            and "/" not in t
+            and "." not in t
+            and t.lower() not in file_names
+            and t.lower() not in file_stems
+        ]
+        if ident_terms:
+            # Prefer snake_case/camelCase/longest meaningful symbol over short generic words
+            candidate = max(ident_terms, key=lambda t: (1 if "_" in t else 0, len(t)))
+            break
+    if not candidate and touched_files:
+        candidate = Path(str(touched_files[0])).stem
+    if not candidate and tokens:
+        candidate = str(tokens[0])
+    if not candidate:
+        candidate = repo
+    topic = re.sub(r"[^A-Za-z0-9_]+", "_", candidate.lower()).strip("_")
+    return (topic[:40] or "repo_update")
+
+
+def _build_suggested_note(
+    *,
+    owner: str,
+    repo: str,
+    source_label: str,
+    status_label: str,
+    touched_files: List[str],
+    findings: List[Dict[str, Any]],
+    tokens: Optional[List[str]] = None,
+    basis_prefix: str = "last_check",
+) -> Dict[str, Any]:
+    """Deterministically suggest a structured, secret-scrubbed note from real analysis.
+
+    Never suggests 'working_fix' (browser writes stay restricted to dead_end/note/handoff).
+    """
+    clean_tokens = [str(t) for t in (tokens or []) if isinstance(t, str)]
+    clean_files = [str(f).strip() for f in (touched_files or []) if str(f).strip()][:6]
+    files_str = ", ".join(clean_files) if clean_files else f"{owner}/{repo}"
+    topic = _derive_short_topic(
+        touched_files=clean_files,
+        findings=findings,
+        tokens=clean_tokens,
+        repo=repo,
+    )
+    redacted_findings: List[str] = []
+
+    if findings and status_label in ("warning", "acknowledged"):
+        kind = "dead_end"
+        matched_set = []
+        ancestry_parts = []
+        for f in findings[:3]:
+            for t in (f.get("matched_terms") or []):
+                ts = str(t).strip()
+                if ts and ts not in matched_set:
+                    matched_set.append(ts)
+            if f.get("commit_hash"):
+                ancestry_parts.append(f"commit={f['commit_hash']}")
+            if f.get("incident_id"):
+                ancestry_parts.append(f"incident={f['incident_id']}")
+            if f.get("error_signature"):
+                sig = str(f["error_signature"]).replace("\n", " ").strip()[:80]
+                ancestry_parts.append(f"sig={sig}")
+        matched_str = ", ".join(matched_set[:8]) or "matching repo memory"
+        ancestry_str = "; ".join(dict.fromkeys(ancestry_parts)) if ancestry_parts else "none recorded"
+        raw_text = (
+            f"[DEAD END] Analysis of {source_label} touching {files_str} matched prior incident(s).\n"
+            f"Matched patterns: {matched_str}\n"
+            f"Originating ancestry: {ancestry_str}\n"
+            f"Action: Skip repeating this pattern until a verified fix is saved with exit code 0."
+        )
+        source_basis = f"{basis_prefix}_warning"
+        reason = f"Detected from {source_label}: {len(findings)} matching dead-end or stale entry/entries."
+    elif clean_files or source_label not in ("empty repository",):
+        kind = "handoff"
+        terms_preview = ", ".join([t for t in clean_tokens if "/" not in t and "." not in t][:6])
+        detail_line = f" Key symbols: {terms_preview}." if terms_preview else ""
+        raw_text = (
+            f"done: Reviewed {source_label} touching {files_str} — no known dead-end or stale overlaps found.{detail_line}\n"
+            f"next: Run verification tests and confirm any pending Skill Review entries.\n"
+            f"broken: none detected in {source_label}"
+        )
+        source_basis = f"{basis_prefix}_clean"
+        reason = f"Detected from clean analysis of {source_label} ({len(clean_files)} file(s) touched)."
+    else:
+        kind = "note"
+        raw_text = (
+            f"Context note for {owner}/{repo}: repository currently has no recent diff or matching dead ends yet.\n"
+            f"Capture architectural rules, known pitfalls, or failing configs here so future agents skip dead ends."
+        )
+        source_basis = "repo_empty"
+        reason = f"No recent diff found yet for {owner}/{repo}; prepared a starter note."
+
+    scrubbed_text, findings_text = memory.scrub_secrets(raw_text)
+    scrubbed_topic, findings_topic = memory.scrub_secrets(topic)
+    redacted_findings.extend(findings_text)
+    redacted_findings.extend(findings_topic)
+    safe_topic = re.sub(r"[^A-Za-z0-9_]+", "_", scrubbed_topic.lower()).strip("_")[:40] or "repo_update"
+
+    return {
+        "repo": f"{owner}/{repo}",
+        "kind": kind,
+        "task": safe_topic,
+        "text": scrubbed_text[:4000],
+        "source_label": source_label,
+        "source_basis": source_basis,
+        "reason": reason,
+        "redacted_secrets": sorted(set(redacted_findings)),
+        "generated_at": _iso_now(),
+    }
+
+
 @app.post("/api/repos/{owner}/{repo}/check")
 async def check_repo_diff(owner: str, repo: str, body: CheckDiffRequest, request: Request) -> Dict[str, Any]:
     session = await _require_github_session(request)
@@ -1684,7 +1816,7 @@ async def check_repo_diff(owner: str, repo: str, body: CheckDiffRequest, request
         logger.debug("Direct memory scan skipped during check_diff: %s", exc)
         direct_items = []
     for item in direct_items:
-        raw_text = str(item.get("text") or "").strip()
+        raw_text, _ = memory.scrub_secrets(str(item.get("text") or "").strip())
         if not raw_text:
             continue
         status_val = str(item.get("status") or "").strip().lower()
@@ -1740,6 +1872,16 @@ async def check_repo_diff(owner: str, repo: str, body: CheckDiffRequest, request
             "ack_incident": gate["ack_incident"],
         },
     )
+    suggested_note = _build_suggested_note(
+        owner=owner,
+        repo=repo,
+        source_label=source_label,
+        status_label=status_label,
+        touched_files=touched[:20],
+        findings=findings,
+        tokens=tokens,
+        basis_prefix="last_check",
+    )
     return {
         "repo": f"{owner}/{repo}",
         "space_id": space_id,
@@ -1751,9 +1893,96 @@ async def check_repo_diff(owner: str, repo: str, body: CheckDiffRequest, request
         "findings": findings,
         "wrapped_memory": wrapped,
         "markdown": markdown,
+        "suggested_note": suggested_note,
         "x_request_ids": req_ids,
         "sla": memory.get_health_summary(),
     }
+
+
+@app.post("/api/repos/{owner}/{repo}/suggest-note")
+async def suggest_repo_note(
+    owner: str,
+    repo: str,
+    body: SuggestNoteRequest,
+    request: Request,
+) -> Dict[str, Any]:
+    """Auto-detect a structured, secret-scrubbed note draft from last analysis or latest commit."""
+    session = await _require_github_session(request)
+    owner, repo, space_id = _validate_repo(owner, repo)
+    repo_meta = await _verify_repo_access(session["gh_token"], owner, repo)
+    if not _geniffy_configured():
+        raise HTTPException(status_code=503, detail="GENIFFY_API_KEY is not configured on the server.")
+
+    last = body.last_check if isinstance(body.last_check, dict) else None
+    if last and str(last.get("repo") or "").lower() == f"{owner}/{repo}".lower() and str(last.get("status") or "") in ("clean", "warning", "acknowledged"):
+        suggestion = _build_suggested_note(
+            owner=owner,
+            repo=repo,
+            source_label=str(last.get("source") or "last check"),
+            status_label=str(last.get("status") or "clean"),
+            touched_files=[str(f) for f in (last.get("touched_files") or []) if isinstance(f, str)][:20],
+            findings=[f for f in (last.get("findings") or []) if isinstance(f, dict)][:10],
+            tokens=[],
+            basis_prefix="last_check",
+        )
+        return {"repo": f"{owner}/{repo}", "space_id": space_id, "suggestion": suggestion}
+
+    branch = str(repo_meta.get("default_branch") or "main")
+    diff_text, source_label = await _fetch_latest_commit_diff(session["gh_token"], owner, repo, branch)
+    if not diff_text.strip():
+        suggestion = _build_suggested_note(
+            owner=owner,
+            repo=repo,
+            source_label=source_label,
+            status_label="clean",
+            touched_files=[],
+            findings=[],
+            tokens=[],
+            basis_prefix="latest_commit",
+        )
+        return {"repo": f"{owner}/{repo}", "space_id": space_id, "suggestion": suggestion}
+
+    touched, changed, tokens = check_pr.parse_diff(diff_text)
+    findings: List[Dict[str, Any]] = []
+    try:
+        items = memory.list_memories(space_id, limit=50)
+    except memory.RateLimitExceededError as exc:
+        raise HTTPException(status_code=429, detail=str(exc)) from exc
+    except Exception:
+        items = []
+
+    direct_lines: List[str] = []
+    for item in items:
+        raw_text = str(item.get("text") or "").strip()
+        if not raw_text:
+            continue
+        status_val = str(item.get("status") or "").strip().lower()
+        if status_val in ("deleted", "forgotten"):
+            continue
+        labels = item.get("labels") if isinstance(item.get("labels"), dict) else {}
+        kind_val = str(labels.get("kind") or item.get("kind") or "").strip().lower()
+        collapsed = re.sub(r"\s+", " ", raw_text)
+        if kind_val == "dead_end" and not check_pr._DEAD_END_RE.search(collapsed):  # noqa: SLF001
+            collapsed = f"[DEAD END] {collapsed}"
+        if status_val in ("invalidated", "superseded") and not check_pr._INVALIDATED_RE.search(collapsed):  # noqa: SLF001
+            collapsed = f"STALE: {collapsed}"
+        direct_lines.append(f"- {collapsed}")
+    if direct_lines:
+        direct_wrapped = memory.wrap_memory_context("\n".join(direct_lines), max_chars=8000)
+        findings = check_pr.scan_recalled_memory(direct_wrapped, tokens, touched)
+
+    status_label = "warning" if findings else "clean"
+    suggestion = _build_suggested_note(
+        owner=owner,
+        repo=repo,
+        source_label=source_label,
+        status_label=status_label,
+        touched_files=touched[:20],
+        findings=findings,
+        tokens=tokens,
+        basis_prefix="latest_commit",
+    )
+    return {"repo": f"{owner}/{repo}", "space_id": space_id, "suggestion": suggestion}
 
 
 @app.post("/api/repos/{owner}/{repo}/notes")
