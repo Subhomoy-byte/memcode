@@ -2246,7 +2246,9 @@
 
     /* Animated insights SVG chart */
     .chart-stage {
-      padding: 20px 24px 10px;
+      position: relative;
+      padding: 24px 24px 12px;
+      overflow: visible;
     }
 
     .chart-svg {
@@ -2257,15 +2259,22 @@
     }
 
     .chart-bar {
-      transform-origin: bottom;
-      transition: opacity 180ms var(--ease), transform 520ms var(--ease);
-      animation: barRise 520ms var(--ease) both;
+      transform-box: fill-box;
+      transform-origin: bottom center;
+      transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1), opacity 180ms ease, filter 220ms ease;
+      animation: barRise 520ms var(--ease) backwards;
       cursor: pointer;
     }
 
+    .chart-svg.has-hover .chart-bar:not(.is-hovered) {
+      opacity: 0.42;
+    }
+
     .chart-bar:hover,
-    .chart-bar:focus {
-      opacity: 0.85;
+    .chart-bar:focus,
+    .chart-bar.is-hovered {
+      transform: translateY(-5px) scaleX(1.06);
+      filter: brightness(1.06) drop-shadow(0 8px 14px rgba(15, 23, 42, 0.18));
       outline: none;
     }
 
@@ -2275,18 +2284,18 @@
     }
 
     .chart-line {
-      stroke-dasharray: 1400;
+      stroke-dasharray: 1600;
       stroke-dashoffset: 0;
-      animation: lineDraw 760ms var(--ease) both;
+      animation: lineDraw 760ms var(--ease) backwards;
     }
 
     @keyframes lineDraw {
-      from { stroke-dashoffset: 1400; }
+      from { stroke-dashoffset: 1600; }
       to { stroke-dashoffset: 0; }
     }
 
     .chart-area {
-      animation: areaFade 620ms var(--ease) both;
+      animation: areaFade 620ms var(--ease) backwards;
     }
 
     @keyframes areaFade {
@@ -2296,13 +2305,156 @@
 
     .chart-dot {
       cursor: pointer;
-      transition: r 150ms var(--ease);
+      transition: r 180ms cubic-bezier(0.22, 1, 0.36, 1), filter 180ms ease, opacity 180ms ease;
+    }
+
+    .chart-svg.has-hover .chart-dot:not(.is-hovered) {
+      opacity: 0.48;
     }
 
     .chart-dot:hover,
-    .chart-dot:focus {
-      r: 7;
+    .chart-dot:focus,
+    .chart-dot.is-hovered {
+      r: 8;
+      filter: drop-shadow(0 3px 8px rgba(15, 23, 42, 0.28));
       outline: none;
+    }
+
+    .chart-dot-ring {
+      pointer-events: none;
+      transform-box: fill-box;
+      transform-origin: center;
+      animation: dotPulse 1.1s ease-out infinite;
+    }
+
+    @keyframes dotPulse {
+      0% { transform: scale(0.95); opacity: 0.65; }
+      100% { transform: scale(1.9); opacity: 0; }
+    }
+
+    .chart-tooltip {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      z-index: 20;
+      min-width: 196px;
+      max-width: 268px;
+      padding: 10px 12px;
+      border-radius: 10px;
+      background: #141413;
+      color: #f7f7f4;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      box-shadow: 0 14px 32px rgba(15, 23, 42, 0.22);
+      pointer-events: none;
+      opacity: 0;
+      transform: translate(-50%, calc(-100% - 6px)) scale(0.94);
+      transition: opacity 160ms ease, transform 200ms cubic-bezier(0.22, 1, 0.36, 1), left 140ms cubic-bezier(0.22, 1, 0.36, 1), top 140ms cubic-bezier(0.22, 1, 0.36, 1);
+      font-family: inherit;
+      font-size: 12px;
+      line-height: 1.4;
+      text-align: left;
+    }
+
+    .chart-tooltip.is-visible {
+      opacity: 1;
+      transform: translate(-50%, calc(-100% - 24px)) scale(1);
+    }
+
+    .chart-tooltip.is-below {
+      transform: translate(-50%, 14px) scale(0.94);
+    }
+
+    .chart-tooltip.is-below.is-visible {
+      transform: translate(-50%, 22px) scale(1);
+    }
+
+    @media (max-width: 640px) {
+      .chart-tooltip,
+      .chart-tooltip.is-below {
+        position: static;
+        transform: none !important;
+        max-width: none;
+        width: 100%;
+        margin-top: 8px;
+        opacity: 0;
+        display: none;
+      }
+      .chart-tooltip.is-visible,
+      .chart-tooltip.is-below.is-visible {
+        display: block;
+        opacity: 1;
+        animation: tipFadeIn 180ms cubic-bezier(0.22, 1, 0.36, 1) both;
+      }
+      @keyframes tipFadeIn {
+        from { opacity: 0; transform: translateY(4px) scale(0.98); }
+        to { opacity: 1; transform: translateY(0) scale(1); }
+      }
+    }
+
+    .chart-tooltip-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 4px;
+    }
+
+    .chart-tooltip-title {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-weight: 600;
+      color: #ffffff;
+      font-size: 12.5px;
+    }
+
+    .chart-tooltip-swatch {
+      width: 8px;
+      height: 8px;
+      border-radius: 99px;
+      flex-shrink: 0;
+    }
+
+    .chart-tooltip-badge {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      padding: 2px 6px;
+      border-radius: 99px;
+      background: rgba(255, 255, 255, 0.12);
+      color: #e8e8e3;
+      white-space: nowrap;
+    }
+
+    .chart-tooltip-metric {
+      font-family: var(--font-mono);
+      font-size: 13px;
+      font-weight: 600;
+      color: #ffffff;
+      margin-bottom: 3px;
+    }
+
+    .chart-tooltip-desc {
+      font-size: 11.5px;
+      color: #cfcfc8;
+      word-break: break-word;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+
+    .chart-axis-label {
+      font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      font-size: 11px;
+      font-weight: 500;
+      fill: #5f5f58;
+    }
+
+    .chart-value-label {
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      font-weight: 600;
+      fill: #1f1f1c;
     }
 
     .chart-readout {
@@ -3233,6 +3385,9 @@
       border: 1px solid #bbf7d0;
       color: #047857;
       border-radius: 99px;
+      padding: 4px 10px;
+      line-height: 1.2;
+      white-space: nowrap;
     }
     #view-app .live-pill.is-paused {
       background: #f4f4f0;
@@ -5411,11 +5566,55 @@
       };
 
       const PLAIN_STEP_NAMES = {
-        seeded_bug: "seeded_bug",
-        dead_end_1: "dead_end_1",
-        dead_end_2: "dead_end_2",
-        working_v1: "working_v1"
+        seeded_bug: "Bug",
+        dead_end_1: "Try 1",
+        dead_end_2: "Try 2",
+        working_v1: "Fix",
+        working_v2: "Fix v2",
+        memory_on: "With memory"
       };
+
+      const CHART_BRIGHT_COLORS = [
+        "#2563EB",
+        "#FF4D6D",
+        "#FF8A00",
+        "#00B87C",
+        "#8B5CF6",
+        "#06B6D4",
+        "#F59E0B",
+        "#EC4899",
+        "#10B981",
+        "#6366F1",
+        "#EF4444",
+        "#14B8A6"
+      ];
+
+      function simpleStepLabel(raw, kind, idx) {
+        const key = String(raw || "").trim().toLowerCase();
+        if (PLAIN_STEP_NAMES[key]) return PLAIN_STEP_NAMES[key];
+        if (kind === "dead_end") return `Dead ${idx + 1}`;
+        if (kind === "working_fix") return `Fix ${idx + 1}`;
+        if (kind === "handoff") return "Handoff";
+        if (kind === "stale") return `Stale ${idx + 1}`;
+        if (kind === "note") return `Note ${idx + 1}`;
+        const cleaned = String(raw || `Step ${idx + 1}`).replace(/[_-]+/g, " ").trim();
+        return cleaned.length > 10 ? cleaned.slice(0, 9).trim() + "…" : cleaned;
+      }
+
+      function simpleStepDesc(raw, kind, excerpt) {
+        if (excerpt) return String(excerpt).slice(0, 110);
+        const key = String(raw || "").trim().toLowerCase();
+        if (key === "seeded_bug") return "Initial failing run before any fix.";
+        if (key === "dead_end_1") return "First failed fix attempt.";
+        if (key === "dead_end_2") return "Second failed fix attempt.";
+        if (key === "working_v1" || key === "working_v2") return "Fix passed all checks.";
+        if (key === "memory_on") return "Reused saved memory and passed on step 1.";
+        if (kind === "dead_end") return "Recorded dead end to skip next time.";
+        if (kind === "working_fix") return "Verified working fix.";
+        if (kind === "stale") return "Marked outdated after a change.";
+        if (kind === "handoff") return "Session handoff note for next agent.";
+        return "Saved project note.";
+      }
 
       const esc = (v) => String(v == null ? "" : v)
         .replace(/&/g, "&amp;")
@@ -6484,22 +6683,35 @@
           const pts = baseSteps.map((s, i) => {
             const tok = Number(s.estimated_tokens) || 0;
             running += tok;
-            const label = s.label || PLAIN_STEP_NAMES[s.strategy] || s.strategy;
+            const label = simpleStepLabel(s.label || s.strategy, s.kind, i);
             const isOk = typeof s.ok === "boolean" ? s.ok : Number(s.exit_code) === 0;
-            const extra = s.kind ? ` · ${s.kind}` : "";
+            const statusText = s.kind === "stale" ? "Stale" : isOk ? "Passed" : "Failed";
+            const color = CHART_BRIGHT_COLORS[i % CHART_BRIGHT_COLORS.length];
+            const desc = simpleStepDesc(s.strategy, s.kind, s.excerpt);
             return {
               label,
+              title: label,
               value: running,
+              metric: `${fmtInt(running)} total tokens`,
+              statusText,
+              desc,
+              color,
               ok: isOk,
-              detail: `After step ${i + 1} (${s.strategy}${extra}): ${fmtInt(running)} cumulative tokens.`
+              detail: `${label}: ${fmtInt(running)} total tokens (${statusText}) — ${desc}`
             };
           });
           if (onRun && onRun.estimated_tokens != null) {
+            const color = CHART_BRIGHT_COLORS[pts.length % CHART_BRIGHT_COLORS.length];
             pts.push({
-              label: "memory_on",
+              label: "Memory",
+              title: "With memory",
               value: Number(onRun.estimated_tokens),
+              metric: `${fmtInt(onRun.estimated_tokens)} total tokens`,
+              statusText: "Saved",
+              desc: "Passed on step 1 by skipping known dead ends.",
+              color,
               ok: true,
-              detail: `Memory On run: ${fmtInt(onRun.estimated_tokens)} total tokens.`
+              detail: `With memory: ${fmtInt(onRun.estimated_tokens)} total tokens (Saved) — Passed on step 1.`
             });
           }
           return pts;
@@ -6508,39 +6720,63 @@
         if (state.chartMode === "activity") {
           const reqs = (d.audit && Array.isArray(d.audit.recent_requests)) ? [...d.audit.recent_requests].reverse() : [];
           return reqs.map((r, i) => {
-            const ok = Number(r.status_code) >= 200 && Number(r.status_code) < 300;
+            const code = Number(r.status_code) || 0;
+            const ok = code >= 200 && code < 300;
             const method = String(r.method || "GET").toUpperCase();
-            const isPost = method === "POST" || method === "PATCH" || method === "PUT" || method === "DELETE";
+            const isWrite = method === "POST" || method === "PATCH" || method === "PUT" || method === "DELETE";
+            const kindWord = method === "GET" ? "Read" : method === "PATCH" ? "Update" : method === "DELETE" ? "Delete" : "Write";
+            const color = !ok ? "#E11D48" : CHART_BRIGHT_COLORS[i % CHART_BRIGHT_COLORS.length];
+            const cleanPath = String(r.path || "/").split("?")[0];
+            const shortPath = cleanPath.length > 28 ? cleanPath.slice(0, 27) + "…" : cleanPath;
             return {
               label: `#${i + 1}`,
-              value: Number(r.status_code) || 0,
-              heightVal: isPost ? 2 : 1,
+              title: `${kindWord} #${i + 1}`,
+              value: code,
+              heightVal: isWrite ? 2 : 1,
               ok,
-              isPost,
+              isPost: isWrite,
               method,
-              detail: `Call ${i + 1}: ${method} ${r.path} -> HTTP ${r.status_code} · ${fmtTime(r.timestamp)}`
+              color,
+              metric: `${method} · HTTP ${code}`,
+              statusText: ok ? "OK" : "Error",
+              desc: `${shortPath} at ${fmtShortTime(r.timestamp)}`,
+              detail: `${kindWord} #${i + 1}: ${method} ${shortPath} · HTTP ${code} · ${fmtShortTime(r.timestamp)}`
             };
           });
         }
 
         const pts = baseSteps.map((s, i) => {
-          const label = s.label || PLAIN_STEP_NAMES[s.strategy] || s.strategy;
+          const label = simpleStepLabel(s.label || s.strategy, s.kind, i);
           const isOk = typeof s.ok === "boolean" ? s.ok : Number(s.exit_code) === 0;
-          const exitText = s.exit_code != null ? `exit_code=${s.exit_code} · ` : "";
-          const excerptText = s.excerpt ? ` — ${s.excerpt}` : "";
+          const statusText = s.kind === "stale" ? "Stale" : s.kind === "handoff" ? "Handoff" : isOk ? "Passed" : "Failed";
+          const color = CHART_BRIGHT_COLORS[i % CHART_BRIGHT_COLORS.length];
+          const tok = Number(s.estimated_tokens) || 0;
+          const desc = simpleStepDesc(s.strategy, s.kind, s.excerpt);
           return {
             label,
-            value: Number(s.estimated_tokens) || 0,
+            title: label,
+            value: tok,
+            metric: `${fmtInt(tok)} tokens`,
+            statusText,
+            desc,
+            color,
             ok: isOk,
-            detail: `Step ${i + 1} (${s.strategy}): ${exitText}${fmtInt(s.estimated_tokens)} tok.${excerptText}`
+            detail: `${label}: ${fmtInt(tok)} tokens (${statusText}) — ${desc}`
           };
         });
         if (onRun && onRun.estimated_tokens != null) {
+          const color = CHART_BRIGHT_COLORS[pts.length % CHART_BRIGHT_COLORS.length];
+          const tok = Number(onRun.estimated_tokens);
           pts.push({
-            label: "memory_on",
-            value: Number(onRun.estimated_tokens),
+            label: "Memory",
+            title: "With memory",
+            value: tok,
+            metric: `${fmtInt(tok)} tokens`,
+            statusText: "Saved",
+            desc: "Passed on step 1 by skipping known dead ends.",
+            color,
             ok: true,
-            detail: `Memory On run: ${fmtInt(onRun.estimated_tokens)} tok.`
+            detail: `With memory: ${fmtInt(tok)} tokens (Saved) — Passed on step 1.`
           });
         }
         return pts;
@@ -6551,102 +6787,205 @@
         if (!series.length) {
           const live = activeInsightsData();
           const msg = live && live.repo
-            ? `No telemetry recorded yet for ${esc(live.repo)}.`
-            : "No telemetry recorded yet.";
-          return `<p class="helper-line mono" style="padding:20px 0;text-align:center;">${msg}</p>`;
+            ? `No data yet for ${esc(live.repo)}.`
+            : "No data recorded yet.";
+          return `<p class="helper-line mono" style="padding:20px 0;text-align:center;">${msg}</p><div class="chart-tooltip" id="chart-tooltip" aria-hidden="true"></div>`;
         }
 
         const W = 820;
-        const H = 240;
-        const padL = 56;
-        const padR = 24;
-        const padT = 24;
+        const H = 248;
+        const padL = 58;
+        const padR = 28;
+        const padT = 28;
         const padB = 42;
         const innerW = W - padL - padR;
         const innerH = H - padT - padB;
-        const gridColor = "#eaeae5";
-        const labelColor = "#6e6e68";
+        const gridColor = "#e7e7e2";
 
         if (state.chartMode === "cumulative") {
-          const maxV = Math.max(100, ...series.map((p) => p.value)) * 1.12;
+          const maxV = Math.max(100, ...series.map((p) => p.value)) * 1.15;
           const xFor = (i) => series.length === 1 ? padL + innerW / 2 : padL + (i / (series.length - 1)) * innerW;
           const yFor = (v) => padT + innerH - (v / maxV) * innerH;
           const coords = series.map((p, i) => [xFor(i), yFor(p.value)]);
           const linePath = coords.map((c, i) => `${i === 0 ? "M" : "L"}${c[0].toFixed(1)},${c[1].toFixed(1)}`).join(" ");
           const areaPath = `${linePath} L${coords[coords.length - 1][0].toFixed(1)},${(padT + innerH).toFixed(1)} L${coords[0][0].toFixed(1)},${(padT + innerH).toFixed(1)} Z`;
+          const maxLabels = Math.max(2, Math.floor(innerW / 76));
+          const labelStep = Math.ceil(series.length / maxLabels);
 
           const ticks = [0, 0.5, 1].map((t) => {
             const y = padT + innerH - t * innerH;
-            return `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="${gridColor}" stroke-dasharray="3 3" /><text x="${padL - 8}" y="${y + 4}" text-anchor="end" font-family="Geist Mono, monospace" font-size="11" fill="${labelColor}">${fmtInt(Math.round(maxV * t))}</text>`;
+            return `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="${gridColor}" stroke-dasharray="3 3" /><text x="${padL - 10}" y="${y + 4}" text-anchor="end" class="chart-axis-label">${fmtInt(Math.round(maxV * t))}</text>`;
           }).join("");
 
           return `
-            <svg class="chart-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Cumulative token count across agent steps">
+            <svg class="chart-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Total tokens across steps">
+              <defs>
+                <linearGradient id="memcode-line-grad" x1="0%" y1="0%" x2="100%" y2="0%">
+                  <stop offset="0%" stop-color="#2563EB" />
+                  <stop offset="35%" stop-color="#8B5CF6" />
+                  <stop offset="70%" stop-color="#EC4899" />
+                  <stop offset="100%" stop-color="#00B87C" />
+                </linearGradient>
+                <linearGradient id="memcode-area-grad" x1="0%" y1="0%" x2="0%" y2="100%">
+                  <stop offset="0%" stop-color="#8B5CF6" stop-opacity="0.24" />
+                  <stop offset="100%" stop-color="#2563EB" stop-opacity="0.02" />
+                </linearGradient>
+              </defs>
               ${ticks}
-              <path class="chart-area" d="${areaPath}" fill="rgba(92,132,246,0.12)"></path>
-              <path class="chart-line" d="${linePath}" fill="none" stroke="#5c84f6" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"></path>
+              <path class="chart-area" d="${areaPath}" fill="url(#memcode-area-grad)"></path>
+              <path class="chart-line" d="${linePath}" fill="none" stroke="url(#memcode-line-grad)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"></path>
               ${series.map((p, i) => {
                 const [cx, cy] = coords[i];
-                const fill = p.ok ? "#46bd87" : "#e87e65";
+                const showLabel = i === 0 || i === series.length - 1 || i % labelStep === 0;
+                const showVal = series.length <= 10 || i === 0 || i === series.length - 1 || i % labelStep === 0;
+                const px = (cx / W) * 100;
+                const py = (cy / H) * 100;
                 return `
-                  <circle class="chart-dot" data-chart-idx="${i}" tabindex="0" cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="5" fill="${fill}" stroke="#ffffff" stroke-width="2"></circle>
-                  <text x="${cx.toFixed(1)}" y="${H - 16}" text-anchor="middle" font-family="Geist Mono, monospace" font-size="11" fill="${labelColor}">${esc(p.label)}</text>
-                  <text x="${cx.toFixed(1)}" y="${Math.max(14, cy - 11).toFixed(1)}" text-anchor="middle" font-family="Geist Mono, monospace" font-size="11" fill="#181816">${fmtInt(p.value)}</text>
+                  <circle class="chart-dot" data-chart-idx="${i}" data-tip-x="${px.toFixed(2)}" data-tip-y="${py.toFixed(2)}" tabindex="0" cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="6" fill="${p.color}" stroke="#ffffff" stroke-width="2.5"></circle>
+                  ${showLabel ? `<text x="${cx.toFixed(1)}" y="${H - 14}" text-anchor="middle" class="chart-axis-label">${esc(p.label)}</text>` : ""}
+                  ${showVal ? `<text x="${cx.toFixed(1)}" y="${Math.max(14, cy - 13).toFixed(1)}" text-anchor="middle" class="chart-value-label">${fmtInt(p.value)}</text>` : ""}
                 `;
               }).join("")}
             </svg>
+            <div class="chart-tooltip" id="chart-tooltip" aria-hidden="true"></div>
           `;
         }
 
         if (state.chartMode === "activity") {
           const maxV = 2.4;
           const slotW = innerW / Math.max(1, series.length);
-          const barW = Math.min(44, slotW * 0.62);
+          const barW = Math.min(46, Math.max(10, slotW * 0.64));
+          const maxLabels = Math.max(2, Math.floor(innerW / 40));
+          const labelStep = Math.ceil(series.length / maxLabels);
+          const showAllVals = series.length <= 10;
           return `
-            <svg class="chart-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Timeline of memory server calls">
+            <svg class="chart-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Memory server calls">
               <line x1="${padL}" y1="${padT + innerH}" x2="${W - padR}" y2="${padT + innerH}" stroke="${gridColor}" />
-              <text x="${padL - 8}" y="${padT + innerH - (1 / maxV) * innerH + 4}" text-anchor="end" font-family="Geist Mono, monospace" font-size="11" fill="${labelColor}">GET</text>
-              <text x="${padL - 8}" y="${padT + innerH - (2 / maxV) * innerH + 4}" text-anchor="end" font-family="Geist Mono, monospace" font-size="11" fill="${labelColor}">POST</text>
+              <line x1="${padL}" y1="${padT + innerH - (1 / maxV) * innerH}" x2="${W - padR}" y2="${padT + innerH - (1 / maxV) * innerH}" stroke="${gridColor}" stroke-dasharray="3 3" />
+              <line x1="${padL}" y1="${padT + innerH - (2 / maxV) * innerH}" x2="${W - padR}" y2="${padT + innerH - (2 / maxV) * innerH}" stroke="${gridColor}" stroke-dasharray="3 3" />
+              <text x="${padL - 10}" y="${padT + innerH - (1 / maxV) * innerH + 4}" text-anchor="end" class="chart-axis-label">Read</text>
+              <text x="${padL - 10}" y="${padT + innerH - (2 / maxV) * innerH + 4}" text-anchor="end" class="chart-axis-label">Write</text>
               ${series.map((p, i) => {
                 const bh = (p.heightVal / maxV) * innerH;
                 const x = padL + i * slotW + (slotW - barW) / 2;
                 const y = padT + innerH - bh;
-                const fill = !p.ok ? "#e87e65" : p.isPost ? "#5c84f6" : "#46bd87";
+                const cx = x + barW / 2;
+                const showLabel = i === 0 || i === series.length - 1 || i % labelStep === 0;
+                const showVal = showAllVals || !p.ok;
+                const px = (cx / W) * 100;
+                const py = (y / H) * 100;
                 return `
-                  <rect class="chart-bar" data-chart-idx="${i}" tabindex="0" x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${bh.toFixed(1)}" rx="4" fill="${fill}" style="animation-delay:${i * 35}ms"></rect>
-                  <text x="${(x + barW / 2).toFixed(1)}" y="${H - 16}" text-anchor="middle" font-family="Geist Mono, monospace" font-size="11" fill="${labelColor}">${esc(p.label)}</text>
-                  <text x="${(x + barW / 2).toFixed(1)}" y="${Math.max(14, y - 6).toFixed(1)}" text-anchor="middle" font-family="Geist Mono, monospace" font-size="10.5" fill="#565651">${esc(p.value)}</text>
+                  <rect class="chart-bar" data-chart-idx="${i}" data-tip-x="${px.toFixed(2)}" data-tip-y="${py.toFixed(2)}" tabindex="0" x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${bh.toFixed(1)}" rx="5" fill="${p.color}" style="animation-delay:${i * 28}ms"></rect>
+                  ${showLabel ? `<text x="${cx.toFixed(1)}" y="${H - 14}" text-anchor="middle" class="chart-axis-label">${esc(p.label)}</text>` : ""}
+                  ${showVal ? `<text x="${cx.toFixed(1)}" y="${Math.max(14, y - 7).toFixed(1)}" text-anchor="middle" class="chart-value-label">${esc(p.value)}</text>` : ""}
                 `;
               }).join("")}
             </svg>
+            <div class="chart-tooltip" id="chart-tooltip" aria-hidden="true"></div>
           `;
         }
 
-        const maxV = Math.max(100, ...series.map((p) => p.value)) * 1.16;
+        const maxV = Math.max(100, ...series.map((p) => p.value)) * 1.18;
         const slotW = innerW / Math.max(1, series.length);
-        const barW = Math.min(84, slotW * 0.52);
-        const barColors = ["#5c84f6", "#e87e65", "#e5b34c", "#46bd87", "#9353d3"];
+        const barW = Math.min(90, Math.max(18, slotW * 0.54));
+        const maxLabels = Math.max(2, Math.floor(innerW / 76));
+        const labelStep = Math.ceil(series.length / maxLabels);
         const ticks = [0, 0.5, 1].map((t) => {
           const y = padT + innerH - t * innerH;
-          return `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="${gridColor}" stroke-dasharray="3 3" /><text x="${padL - 8}" y="${y + 4}" text-anchor="end" font-family="Geist Mono, monospace" font-size="11" fill="${labelColor}">${fmtInt(Math.round(maxV * t))}</text>`;
+          return `<line x1="${padL}" y1="${y}" x2="${W - padR}" y2="${y}" stroke="${gridColor}" stroke-dasharray="3 3" /><text x="${padL - 10}" y="${y + 4}" text-anchor="end" class="chart-axis-label">${fmtInt(Math.round(maxV * t))}</text>`;
         }).join("");
 
         return `
-          <svg class="chart-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Estimated tokens used per agent step">
+          <svg class="chart-svg" viewBox="0 0 ${W} ${H}" role="img" aria-label="Tokens used per step">
             ${ticks}
             ${series.map((p, i) => {
-              const bh = Math.max(4, (p.value / maxV) * innerH);
+              const bh = Math.max(6, (p.value / maxV) * innerH);
               const x = padL + i * slotW + (slotW - barW) / 2;
               const y = padT + innerH - bh;
-              const fill = p.ok ? "#46bd87" : barColors[i % barColors.length];
+              const cx = x + barW / 2;
+              const showLabel = i === 0 || i === series.length - 1 || i % labelStep === 0;
+              const showVal = series.length <= 12 || i === 0 || i === series.length - 1 || i % labelStep === 0;
+              const px = (cx / W) * 100;
+              const py = (y / H) * 100;
               return `
-                <rect class="chart-bar" data-chart-idx="${i}" tabindex="0" x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${bh.toFixed(1)}" rx="5" fill="${fill}" style="animation-delay:${i * 65}ms"></rect>
-                <text x="${(x + barW / 2).toFixed(1)}" y="${H - 16}" text-anchor="middle" font-family="Geist Mono, monospace" font-size="11" fill="${labelColor}">${esc(p.label)}</text>
-                <text x="${(x + barW / 2).toFixed(1)}" y="${Math.max(14, y - 7).toFixed(1)}" text-anchor="middle" font-family="Geist Mono, monospace" font-size="11" fill="#181816">${fmtInt(p.value)}</text>
+                <rect class="chart-bar" data-chart-idx="${i}" data-tip-x="${px.toFixed(2)}" data-tip-y="${py.toFixed(2)}" tabindex="0" x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${bh.toFixed(1)}" rx="6" fill="${p.color}" style="animation-delay:${i * 55}ms"></rect>
+                ${showLabel ? `<text x="${cx.toFixed(1)}" y="${H - 14}" text-anchor="middle" class="chart-axis-label">${esc(p.label)}</text>` : ""}
+                ${showVal ? `<text x="${cx.toFixed(1)}" y="${Math.max(14, y - 8).toFixed(1)}" text-anchor="middle" class="chart-value-label">${fmtInt(p.value)}</text>` : ""}
               `;
             }).join("")}
           </svg>
+          <div class="chart-tooltip" id="chart-tooltip" aria-hidden="true"></div>
         `;
+      }
+
+      function hideChartTooltip() {
+        const stage = document.getElementById("chart-stage");
+        const tip = document.getElementById("chart-tooltip");
+        if (tip) {
+          tip.classList.remove("is-visible");
+          tip.setAttribute("aria-hidden", "true");
+        }
+        if (stage) {
+          const svg = stage.querySelector(".chart-svg");
+          if (svg) svg.classList.remove("has-hover");
+          stage.querySelectorAll(".is-hovered").forEach((el) => el.classList.remove("is-hovered"));
+          stage.querySelectorAll(".chart-dot-ring").forEach((el) => el.remove());
+        }
+      }
+
+      function showChartTooltip(idx) {
+        const stage = document.getElementById("chart-stage");
+        const tip = document.getElementById("chart-tooltip");
+        const series = buildChartSeries();
+        const item = series[idx];
+        if (!stage || !tip || !item) return;
+
+        const svg = stage.querySelector(".chart-svg");
+        const target = stage.querySelector(`[data-chart-idx="${idx}"]`);
+        if (svg) {
+          svg.classList.add("has-hover");
+          svg.querySelectorAll(".is-hovered").forEach((el) => el.classList.remove("is-hovered"));
+          svg.querySelectorAll(".chart-dot-ring").forEach((el) => el.remove());
+        }
+        if (target) {
+          target.classList.add("is-hovered");
+          if (svg && target.tagName && target.tagName.toLowerCase() === "circle") {
+            const ns = "http://www.w3.org/2000/svg";
+            const ring = document.createElementNS(ns, "circle");
+            ring.setAttribute("class", "chart-dot-ring");
+            ring.setAttribute("cx", target.getAttribute("cx") || "0");
+            ring.setAttribute("cy", target.getAttribute("cy") || "0");
+            ring.setAttribute("r", "8");
+            ring.setAttribute("fill", "none");
+            ring.setAttribute("stroke", item.color || "#2563EB");
+            ring.setAttribute("stroke-width", "2");
+            svg.insertBefore(ring, target);
+          }
+        }
+
+        tip.innerHTML = `
+          <div class="chart-tooltip-head">
+            <span class="chart-tooltip-title">
+              <span class="chart-tooltip-swatch" style="background:${esc(item.color)}"></span>
+              <span>${esc(item.title || item.label)}</span>
+            </span>
+            <span class="chart-tooltip-badge">${esc(item.statusText || "")}</span>
+          </div>
+          <div class="chart-tooltip-metric">${esc(item.metric || fmtInt(item.value))}</div>
+          <div class="chart-tooltip-desc">${esc(item.desc || item.detail)}</div>
+        `;
+
+        const rawX = target ? parseFloat(target.getAttribute("data-tip-x") || "50") : 50;
+        const rawY = target ? parseFloat(target.getAttribute("data-tip-y") || "40") : 40;
+        const clampedX = Math.max(18, Math.min(82, rawX));
+        tip.style.left = `${clampedX}%`;
+        tip.style.top = `${rawY}%`;
+        tip.classList.toggle("is-below", rawY < 26);
+        tip.setAttribute("aria-hidden", "false");
+        tip.classList.add("is-visible");
+
+        const readout = document.getElementById("chart-readout-text");
+        if (readout) readout.textContent = item.detail;
       }
 
       function refreshChartRegion() {
@@ -6665,6 +7004,13 @@
           const scopeLabel = live && live.repo ? ` · ${live.repo}` : "";
           liveStatus.classList.toggle("is-paused", !state.autoUpdate);
           liveStatus.innerHTML = `<span class="live-dot" aria-hidden="true"></span><span>${state.autoUpdate ? `LIVE 15S${esc(scopeLabel)} · ${esc(checkedStr)}` : "PAUSED"}</span>`;
+          const insightsSection = document.getElementById("insights");
+          const footSpan = insightsSection ? insightsSection.querySelector(".sheet-foot > span") : null;
+          if (footSpan) {
+            footSpan.innerHTML = live && live.repo
+              ? `Updates automatically every 15s for <code>${esc(live.repo)}</code>.`
+              : `Updates automatically whenever <code>data.json</code> changes.`;
+          }
         }
       }
 
@@ -8734,7 +9080,7 @@
         const chartItem = e.target.closest("[data-chart-idx]");
         if (chartItem && (state.data || activeInsightsData())) {
           state.chartHover = Number(chartItem.getAttribute("data-chart-idx"));
-          refreshChartRegion();
+          showChartTooltip(state.chartHover);
           return;
         }
 
@@ -8930,13 +9276,30 @@
 
       appEl.addEventListener("mouseover", (e) => {
         const item = e.target.closest("[data-chart-idx]");
-        if (!item || !(state.data || activeInsightsData())) return;
+        if (!item) {
+          if (!e.target.closest("#chart-stage")) {
+            state.chartHover = null;
+            hideChartTooltip();
+          }
+          return;
+        }
+        if (!(state.data || activeInsightsData())) return;
         const idx = Number(item.getAttribute("data-chart-idx"));
         if (idx === state.chartHover) return;
         state.chartHover = idx;
-        const series = buildChartSeries();
-        const readout = document.getElementById("chart-readout-text");
-        if (readout && series[idx]) readout.textContent = series[idx].detail;
+        showChartTooltip(idx);
+      });
+
+      appEl.addEventListener("mouseout", (e) => {
+        const stage = document.getElementById("chart-stage");
+        if (!stage) return;
+        const leaving = e.target && e.target.closest && e.target.closest("[data-chart-idx]");
+        if (!leaving) return;
+        const nextEl = e.relatedTarget && e.relatedTarget.closest ? e.relatedTarget.closest("[data-chart-idx]") : null;
+        if (!nextEl) {
+          state.chartHover = null;
+          hideChartTooltip();
+        }
       });
 
       appEl.addEventListener("focusin", (e) => {
@@ -8944,9 +9307,17 @@
         if (!item || !(state.data || activeInsightsData())) return;
         const idx = Number(item.getAttribute("data-chart-idx"));
         state.chartHover = idx;
-        const series = buildChartSeries();
-        const readout = document.getElementById("chart-readout-text");
-        if (readout && series[idx]) readout.textContent = series[idx].detail;
+        showChartTooltip(idx);
+      });
+
+      appEl.addEventListener("focusout", (e) => {
+        const item = e.target.closest("[data-chart-idx]");
+        if (!item) return;
+        const nextEl = e.relatedTarget && e.relatedTarget.closest ? e.relatedTarget.closest("[data-chart-idx]") : null;
+        if (!nextEl) {
+          state.chartHover = null;
+          hideChartTooltip();
+        }
       });
 
       if (warnTabEl) {

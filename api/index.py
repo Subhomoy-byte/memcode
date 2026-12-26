@@ -1418,12 +1418,18 @@ def _classify_insight_step(item: Dict[str, Any], index: int) -> Dict[str, Any]:
             pass
 
     task_raw = re.sub(r"[^A-Za-z0-9_.-]+", "_", str(raw_labels.get("task") or "").strip()).strip("_")
-    base_label = str(raw_labels.get("strategy") or category)
-    if base_label in ("note", "memory", "dead_end", "working_fix", "handoff", "stale"):
-        short_label = f"{base_label}_{index + 1}"
+    simple_names = {
+        "dead_end": "Dead",
+        "working_fix": "Fix",
+        "handoff": "Handoff",
+        "stale": "Stale",
+        "note": "Note",
+    }
+    raw_strategy = str(raw_labels.get("strategy") or "").strip()
+    if raw_strategy and raw_strategy not in ("note", "memory", "dead_end", "working_fix", "handoff", "stale"):
+        short_label = raw_strategy.replace("_", " ").strip()[:10]
     else:
-        short_label = base_label
-    short_label = short_label[:16]
+        short_label = f"{simple_names.get(category, 'Note')} {index + 1}"
 
     excerpt = re.sub(r"\s+", " ", scrubbed_text).strip()[:140]
     return {
