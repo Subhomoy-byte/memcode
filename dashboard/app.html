@@ -6399,8 +6399,10 @@
          MAIN WEBSITE SECTIONS (preserving all original features & IDs)
          ------------------------------------------------------------------- */
       function roiCardsMarkup() {
-        const roi = state.data.roi || {};
-        const base = state.data.baseline || {};
+        const live = activeInsightsData();
+        const src = live || state.data || {};
+        const roi = src.roi || {};
+        const base = src.baseline || {};
         const complete = roi.status === "complete";
         const r = state.rate;
         const baseUsd = fmtUsd(base.estimated_tokens, r);
@@ -6412,12 +6414,12 @@
             val: complete && roi.steps_saved != null ? fmtSavedDelta(roi.steps_saved) : "AWAITING",
             hint: complete && roi.steps_saved_pct != null
               ? `${roi.steps_saved_pct}% fewer steps.`
-              : `Baseline: ${fmtInt(base.steps_taken) || "—"} steps.`,
+              : `Baseline: ${base.steps_taken != null ? fmtInt(base.steps_taken) : "—"} steps.`,
             await: !complete || roi.steps_saved == null
           },
           {
             label: "Time saved",
-            val: complete && roi.elapsed_seconds_saved != null ? `${roi.elapsed_seconds_saved.toFixed(2)}s` : "AWAITING",
+            val: complete && roi.elapsed_seconds_saved != null ? `${Number(roi.elapsed_seconds_saved).toFixed(2)}s` : "AWAITING",
             hint: base.elapsed_seconds != null ? `Baseline: ${Number(base.elapsed_seconds).toFixed(2)}s.` : "No timing yet.",
             await: !complete || roi.elapsed_seconds_saved == null
           },
@@ -6432,7 +6434,7 @@
             val: complete && roi.estimated_tokens_saved != null ? fmtSavedDelta(roi.estimated_tokens_saved) : "AWAITING",
             hint: complete && roi.estimated_tokens_saved_pct != null
               ? `${roi.estimated_tokens_saved_pct}% reduction.`
-              : `Baseline: ~${fmtInt(base.estimated_tokens) || "—"} tok.`,
+              : `Baseline: ~${base.estimated_tokens != null ? fmtInt(base.estimated_tokens) : "—"} tok.`,
             await: !complete || roi.estimated_tokens_saved == null
           },
           {
@@ -6450,6 +6452,81 @@
             <p class="helper-line mono" style="font-size:11px;">${esc(c.hint)}</p>
           </div>
         `).join("");
+      }
+
+      function roiNoticeHtml() {
+        const live = activeInsightsData();
+        const src = live || state.data || {};
+        const roi = src.roi || {};
+        if (live && live.repo) {
+          if (roi.status === "complete") {
+            return `${SVG.info}<div><strong>Live savings for <code>${esc(live.repo)}</code>.</strong> ${esc(roi.note || "Computed from live diff checks.")}</div>`;
+          }
+          return `${SVG.info}<div><strong>Live totals for <code>${esc(live.repo)}</code>.</strong> Run Check Changes against a diff overlapping a dead end or stale entry to record avoided loops.</div>`;
+        }
+        return roi.status === "complete"
+          ? `${SVG.info}<div><strong>Both runs complete.</strong> Deltas below come directly from recorded artifacts.</div>`
+          : `${SVG.info}<div><strong>Awaiting Memory-On run.</strong> Baseline metrics are loaded; savings stay blank until <code>metrics/memory_on.json</code> exists.</div>`;
+      }
+
+      function roiTraceHtml() {
+        const live = activeInsightsData();
+        const src = live || state.data || {};
+        const base = src.baseline || {};
+        const steps = Array.isArray(base.steps) ? base.steps : [];
+        const maxStepTok = Math.max(1, ...steps.map((s) => Number(s.estimated_tokens) || 0));
+        const heading = live && live.repo
+          ? `Live step breakdown (${esc(live.repo)}):`
+          : "Baseline step breakdown (Memory Off):";
+        if (!steps.length) {
+          const msg = live && live.repo
+            ? `No memories saved for ${esc(live.repo)} yet.`
+            : "No steps recorded yet.";
+          return `<p class="helper-line mono">${heading}</p><p class="helper-line mono" style="padding:12px 0;">${msg}</p>`;
+        }
+        return `
+          <p class="helper-line mono">${heading}</p>
+          <div class="trace-grid">
+            ${steps.map((s, i) => {
+              const pct = Math.max(8, Math.round(((Number(s.estimated_tokens) || 0) / maxStepTok) * 100));
+              const ok = typeof s.ok === "boolean" ? s.ok : Number(s.exit_code) === 0;
+              const label = simpleStepLabel(s.label || s.strategy, s.kind, i);
+              const badge = s.kind === "stale" ? "STALE" : ok ? "PASS" : "FAIL";
+              return `
+                <div class="trace-card">
+                  <div class="trace-top">
+                    <span>${esc(label)}</span>
+                    ${chipMarkup(badge, ok ? "pass" : "fail")}
+                  </div>
+                  <div class="bar-track"><div class="bar-fill ${ok ? "is-ok" : "is-bad"}" style="width:${pct}%"></div></div>
+                  <p class="helper-line mono" style="font-size:11px;">${fmtInt(s.estimated_tokens)} tokens</p>
+                </div>
+              `;
+            }).join("")}
+          </div>
+        `;
+      }
+
+      function refreshRoiRegion() {
+        const live = activeInsightsData();
+        const src = live || state.data || {};
+        const roi = src.roi || {};
+        const kpis = document.getElementById("roi-kpis");
+        if (kpis) kpis.innerHTML = roiCardsMarkup();
+        const trace = document.getElementById("trace-panel");
+        if (trace) trace.innerHTML = roiTraceHtml();
+        const screen = appEl ? appEl.querySelector('.lm-screen[data-lm-screen="roi"]') : null;
+        const notice = screen ? screen.querySelector(".notice") : null;
+        if (notice) {
+          notice.classList.toggle("is-ok", roi.status === "complete");
+          notice.innerHTML = roiNoticeHtml();
+        }
+        const note = document.getElementById("rate-note");
+        if (note) {
+          note.textContent = live && live.repo
+            ? `Estimate uses $${state.rate.toFixed(2)} / 1M tokens · live ${live.repo}.`
+            : `Estimate uses $${state.rate.toFixed(2)} / 1M tokens.`;
+        }
       }
 
       function helpRowsMarkup() {
@@ -6631,6 +6708,7 @@
           state.repoInsightsFor = "";
           state.repoInsightsError = "";
           refreshChartRegion();
+          refreshRoiRegion();
           return null;
         }
         const targetRepo = state.selectedRepo;
@@ -6650,6 +6728,7 @@
           state.repoInsightsError = "";
           state.lastCheckedAt = body.generated_at || new Date().toISOString();
           refreshChartRegion();
+          refreshRoiRegion();
           return body;
         } catch (err) {
           if (seq !== insightsReqSeq || state.selectedRepo !== targetRepo) return null;
@@ -6666,6 +6745,7 @@
             }, true);
           }
           refreshChartRegion();
+          refreshRoiRegion();
           return null;
         } finally {
           if (seq === insightsReqSeq && !silent) state.repoInsightsBusy = false;
@@ -7062,7 +7142,7 @@
         }
         if (state.autoUpdate && typeof setInterval === "function") {
           autoRefreshTimer = setInterval(() => {
-            if (state.view === "app" && state.lmScreen === "insights" && hasActiveLiveRepo()) {
+            if (state.view === "app" && (state.lmScreen === "insights" || state.lmScreen === "roi") && hasActiveLiveRepo()) {
               loadRepoInsights({ silent: true });
             } else {
               pollLatestData(false);
@@ -8252,10 +8332,7 @@
           </div>
 
           <div class="lm-screen" data-lm-screen="roi">
-          ${roi.status === "complete"
-            ? `<div class="notice is-ok" role="status">${SVG.info}<div><strong>Both runs complete.</strong> Deltas below come directly from recorded artifacts.</div></div>`
-            : `<div class="notice" role="status">${SVG.info}<div><strong>Awaiting Memory-On run.</strong> Baseline metrics are loaded; savings stay blank until <code>metrics/memory_on.json</code> exists.</div></div>`
-          }
+          <div class="notice ${((activeInsightsData() || state.data).roi || {}).status === "complete" ? "is-ok" : ""}" role="status">${roiNoticeHtml()}</div>
 
           <section class="sheet" id="roi" aria-labelledby="h-roi">
             <div class="sheet-head">
@@ -8268,25 +8345,7 @@
               </div>
             </div>
             <div class="kpi-grid" id="roi-kpis">${roiCardsMarkup()}</div>
-            <div class="trace-panel" id="trace-panel" ${state.showSteps ? "" : "hidden"}>
-              <p class="helper-line mono">Baseline step breakdown (Memory Off):</p>
-              <div class="trace-grid">
-                ${steps.map((s) => {
-                  const pct = Math.max(8, Math.round(((Number(s.estimated_tokens) || 0) / maxStepTok) * 100));
-                  const ok = Number(s.exit_code) === 0;
-                  return `
-                    <div class="trace-card">
-                      <div class="trace-top">
-                        <span>${esc(s.strategy)}</span>
-                        ${chipMarkup(ok ? "PASS" : "FAIL", ok ? "pass" : "fail")}
-                      </div>
-                      <div class="bar-track"><div class="bar-fill ${ok ? "is-ok" : "is-bad"}" style="width:${pct}%"></div></div>
-                      <p class="helper-line mono" style="font-size:11px;">${fmtInt(s.estimated_tokens)} tokens</p>
-                    </div>
-                  `;
-                }).join("")}
-              </div>
-            </div>
+            <div class="trace-panel" id="trace-panel" ${state.showSteps ? "" : "hidden"}>${roiTraceHtml()}</div>
             <div class="sheet-foot">
               <div class="btn-row">
                 <button type="button" class="btn-square btn-square-sm btn-square-ghost" data-toggle-steps aria-expanded="${state.showSteps}">${state.showSteps ? "Hide steps" : "Show steps"}</button>
@@ -8466,6 +8525,10 @@
           refreshChartRegion();
           if (hasActiveLiveRepo()) loadRepoInsights({ silent: true });
         }
+        if (next === "roi" && (state.data || activeInsightsData())) {
+          refreshRoiRegion();
+          if (hasActiveLiveRepo()) loadRepoInsights({ silent: true });
+        }
         if (next === "lifecycle" && state.apiStatus && state.apiStatus.authenticated && state.selectedRepo && state.skillsLoadedFor !== state.selectedRepo && !state.skillsBusy) {
           loadRepoSkills();
         }
@@ -8487,6 +8550,7 @@
         renderLmChrome();
         setLmScreen(state.lmScreen || "top", false);
         refreshChartRegion();
+        refreshRoiRegion();
         renderSigninCard();
         renderMobileMenu();
       }
@@ -9112,13 +9176,10 @@
         }
 
         const rateBtn = e.target.closest("[data-rate]");
-        if (rateBtn && state.data) {
+        if (rateBtn && (state.data || activeInsightsData())) {
           state.rate = Number(rateBtn.getAttribute("data-rate"));
           appEl.querySelectorAll("#rate-group button").forEach((b) => b.setAttribute("aria-pressed", String(b === rateBtn)));
-          const kpis = document.getElementById("roi-kpis");
-          if (kpis) kpis.innerHTML = roiCardsMarkup();
-          const note = document.getElementById("rate-note");
-          if (note) note.textContent = `Estimate uses $${state.rate.toFixed(2)} / 1M tokens.`;
+          refreshRoiRegion();
           return;
         }
         const toggleStepsBtn = e.target.closest("[data-toggle-steps]");
@@ -9131,12 +9192,15 @@
           return;
         }
         const copyRoiBtn = e.target.closest("[data-copy-roi]");
-        if (copyRoiBtn && state.data) {
-          const base = state.data.baseline || {};
-          const roi = state.data.roi || {};
+        if (copyRoiBtn && (state.data || activeInsightsData())) {
+          const live = activeInsightsData();
+          const src = live || state.data || {};
+          const base = src.baseline || {};
+          const roi = src.roi || {};
+          const scope = live && live.repo ? ` (${live.repo})` : "";
           const summary = roi.status === "complete"
-            ? `MEMcode results: saved ${fmtSavedDelta(roi.steps_saved)} steps and ${fmtSavedDelta(roi.estimated_tokens_saved)} tokens (estimate at $${state.rate}/1M).`
-            : `MEMcode baseline: ${base.steps_taken} steps, ~${base.estimated_tokens} tokens. Awaiting metrics/memory_on.json.`;
+            ? `MEMcode results${scope}: saved ${fmtSavedDelta(roi.steps_saved)} steps, ${fmtSavedDelta(roi.estimated_tokens_saved)} tokens, est. ${fmtUsd(roi.estimated_tokens_saved, state.rate)} (at $${state.rate}/1M).`
+            : `MEMcode baseline${scope}: ${base.steps_taken ?? 0} steps, ~${base.estimated_tokens ?? 0} tokens. Awaiting avoided-loop checks.`;
           copyText(summary, copyRoiBtn, "Copy summary");
           return;
         }

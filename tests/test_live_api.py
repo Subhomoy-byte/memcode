@@ -1043,6 +1043,15 @@ def test_repo_insights_requires_auth_and_tracks_real_per_repo_data(monkeypatch: 
             "repo_full_name": "alice/alpha",
             "metadata": {},
         },
+        {
+            "action": "check_diff",
+            "status_code": 200,
+            "x_request_ids": ["req_sb_check_warn_1"],
+            "created_at": "2026-12-26T05:02:00+00:00",
+            "space_id": alpha_space,
+            "repo_full_name": "alice/alpha",
+            "metadata": {"status": "warning", "findings_count": 2},
+        },
     ]
 
     async def fake_sb_audit(_user_id, space_id, limit=24):
@@ -1065,8 +1074,19 @@ def test_repo_insights_requires_auth_and_tracks_real_per_repo_data(monkeypatch: 
             assert alpha["counts"]["verified_fixes"] == 1
             assert alpha["counts"]["stale"] == 1
             assert alpha["baseline"]["steps_taken"] == 3
+            assert alpha["baseline"]["dead_ends_hit"] == 2
             assert alpha["baseline"]["estimated_tokens"] > 0
             assert alpha["memory_on"] is None
+
+            # Real ROI derived from recorded check_diff warning matches (no fabricated time saved)
+            roi_alpha = alpha["roi"]
+            assert roi_alpha["status"] == "complete"
+            assert roi_alpha["steps_saved"] == 2
+            assert roi_alpha["dead_ends_skipped"] == 2
+            assert roi_alpha["estimated_tokens_saved"] == 2 * (650 + 480)
+            assert roi_alpha["elapsed_seconds_saved"] is None
+            assert roi_alpha["warning_checks"] == 1
+            assert roi_alpha["flagged_matches"] == 2
 
             steps = alpha["baseline"]["steps"]
             assert [s["kind"] for s in steps] == ["dead_end", "working_fix", "stale"]
@@ -1078,7 +1098,7 @@ def test_repo_insights_requires_auth_and_tracks_real_per_repo_data(monkeypatch: 
             assert len(req_ids) == len(set(req_ids))
             assert "req_sb_alpha_1" in req_ids
 
-            # Empty newly imported repo reports honest zero/empty telemetry (no demo bars)
+            # Empty newly imported repo reports honest zero/empty telemetry & awaiting ROI (no fake savings)
             r_beta = client.get("/api/repos/alice/beta/insights")
             assert r_beta.status_code == 200
             beta = r_beta.json()
@@ -1086,6 +1106,9 @@ def test_repo_insights_requires_auth_and_tracks_real_per_repo_data(monkeypatch: 
             assert beta["counts"]["total"] == 0
             assert beta["baseline"]["steps"] == []
             assert beta["baseline"]["estimated_tokens"] == 0
+            assert beta["roi"]["status"] == "awaiting_live_checks"
+            assert beta["roi"]["steps_saved"] is None
+            assert beta["roi"]["estimated_tokens_saved"] is None
             assert all(r["space"] == beta_space for r in beta["audit"]["recent_requests"])
             assert "req_sb_alpha_1" not in [r["x_request_id"] for r in beta["audit"]["recent_requests"]]
     finally:

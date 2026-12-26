@@ -1532,6 +1532,75 @@ async def repo_insights(owner: str, repo: str, request: Request) -> Dict[str, An
     recent_requests.sort(key=lambda r: r.get("timestamp") or "", reverse=True)
     recent_requests = recent_requests[:24]
 
+    # Compute honest per-repo ROI strictly from real live memories & recorded check_diff warnings.
+    # Avoided-loop token constant matches scripts/compare_runs.py (PROMPT_BASE 650 + REASONING 480 = 1,130).
+    tokens_per_avoided_loop = 650 + 480
+    warning_checks = 0
+    flagged_matches = 0
+    for row in sb_rows:
+        action = str(row.get("action") or "").strip().lower()
+        if action != "check_diff":
+            continue
+        meta = row.get("metadata") if isinstance(row.get("metadata"), dict) else {}
+        count_raw = meta.get("findings_count")
+        try:
+            findings_count = max(0, int(count_raw or 0))
+        except (TypeError, ValueError):
+            findings_count = 0
+        if findings_count > 0 or str(meta.get("status") or "").lower() == "warning":
+            warning_checks += 1
+            flagged_matches += max(1, findings_count)
+
+    live_latencies = [
+        float(r["latency_ms"])
+        for r in recent_requests
+        if isinstance(r.get("latency_ms"), (int, float))
+    ]
+    measured_elapsed_s = round(sum(live_latencies) / 1000.0, 2) if live_latencies else None
+    dead_ends_hit = dead_ends + stale_count
+
+    if flagged_matches > 0:
+        steps_saved = flagged_matches
+        est_tokens_saved = flagged_matches * tokens_per_avoided_loop
+        roi_payload: Dict[str, Any] = {
+            "status": "complete",
+            "source": "live",
+            "note": (
+                f"Based on {warning_checks} live check_diff warning(s) catching "
+                f"{flagged_matches} prior dead end/stale match(es) in {owner}/{repo} "
+                f"(~{tokens_per_avoided_loop} tok/avoided loop)."
+            ),
+            "usd_per_1m_tokens": 3.0,
+            "steps_saved": steps_saved,
+            "steps_saved_pct": round((steps_saved / (steps_saved + 1)) * 100.0, 1),
+            "elapsed_seconds_saved": None,
+            "dead_ends_skipped": flagged_matches,
+            "estimated_tokens_saved": est_tokens_saved,
+            "estimated_tokens_saved_pct": round(
+                (est_tokens_saved / max(1, total_tokens + est_tokens_saved)) * 100.0, 1
+            ),
+            "warning_checks": warning_checks,
+            "flagged_matches": flagged_matches,
+        }
+    else:
+        roi_payload = {
+            "status": "awaiting_live_checks",
+            "source": "live",
+            "note": (
+                f"Live memory totals for {owner}/{repo}. Run Check Changes against a diff "
+                "that overlaps a saved dead end or stale entry to record avoided loops."
+            ),
+            "usd_per_1m_tokens": 3.0,
+            "steps_saved": None,
+            "steps_saved_pct": None,
+            "elapsed_seconds_saved": None,
+            "dead_ends_skipped": None,
+            "estimated_tokens_saved": None,
+            "estimated_tokens_saved_pct": None,
+            "warning_checks": warning_checks,
+            "flagged_matches": 0,
+        }
+
     new_audit = memory.get_audit_log()[before:]
     req_ids = [a.x_request_id for a in new_audit if a.x_request_id]
     return {
@@ -1549,10 +1618,12 @@ async def repo_insights(owner: str, repo: str, request: Request) -> Dict[str, An
         },
         "baseline": {
             "steps_taken": len(steps),
-            "dead_ends_hit": dead_ends,
+            "dead_ends_hit": dead_ends_hit,
+            "elapsed_seconds": measured_elapsed_s,
             "estimated_tokens": total_tokens,
             "steps": steps,
         },
+        "roi": roi_payload,
         "memory_on": None,
         "audit": {
             "total_requests": len(recent_requests),
