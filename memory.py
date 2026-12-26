@@ -372,6 +372,7 @@ def _build_client() -> Geniffy:
 
 _SECRET_PATTERNS: Tuple[Tuple[str, re.Pattern[str]], ...] = (
     ("bearer_token", re.compile(r"(?i)\bBearer\s+[A-Za-z0-9._~+/=-]{12,}")),
+    ("memcode_token", re.compile(r"\bmc_tok_[A-Za-z0-9_-]{12,}\b")),
     ("geniffy_key", re.compile(r"\bgnf_(?:live|test)_[A-Za-z0-9_-]{8,}\b")),
     ("openai_or_anthropic_key", re.compile(r"\bsk-(?:ant-|proj-)?[A-Za-z0-9_-]{16,}\b")),
     ("github_token", re.compile(r"\b(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{20,}\b|\bgithub_pat_[A-Za-z0-9_]{20,}\b")),

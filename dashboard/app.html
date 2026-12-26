@@ -5680,6 +5680,14 @@
         exportFormat: "prompt",
         exportData: null,
         exportBusy: false,
+        mcpEndpoint: "",
+        mcpTokens: [],
+        mcpTokensFor: "",
+        mcpBusy: false,
+        mcpError: "",
+        mcpLabelDraft: "cursor-claude-mcp",
+        mcpCreated: null,
+        mcpAgent: "cursor",
         handoffDone: "",
         handoffNext: "",
         handoffBroken: "",
@@ -7450,7 +7458,11 @@
 
       async function loadMemoryExport(fmtOverride) {
         if (!state.selectedRepo || !state.selectedRepo.includes("/")) {
-          state.exportData = null;
+          state.mcpTokens = [];
+        state.mcpTokensFor = "";
+        state.mcpCreated = null;
+        state.mcpError = "";
+        state.exportData = null;
           refreshWorkspace();
           return null;
         }
@@ -7486,6 +7498,106 @@
             state.exportBusy = false;
             refreshWorkspace();
           }
+        }
+      }
+
+      async function loadAgentTokens() {
+        if (!state.selectedRepo || !state.selectedRepo.includes("/")) {
+          state.mcpTokens = [];
+          state.mcpTokensFor = "";
+          refreshWorkspace();
+          return;
+        }
+        const targetRepo = state.selectedRepo;
+        const [owner, repo] = targetRepo.split("/", 2);
+        state.mcpBusy = true;
+        state.mcpError = "";
+        refreshWorkspace();
+        try {
+          const res = await fetch(`/api/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/tokens`, {
+            cache: "no-store",
+            credentials: "same-origin"
+          });
+          const body = await parseJsonSafe(res);
+          if (state.selectedRepo !== targetRepo) return;
+          if (!res.ok) throw new Error(formatApiError(body, res.status));
+          state.mcpEndpoint = String(body.endpoint || `${window.location.origin}/api/mcp`);
+          state.mcpTokens = Array.isArray(body.tokens) ? body.tokens : [];
+          state.mcpTokensFor = targetRepo;
+        } catch (err) {
+          if (state.selectedRepo !== targetRepo) return;
+          state.mcpError = String((err && err.message) || err);
+        } finally {
+          state.mcpBusy = false;
+          refreshWorkspace();
+        }
+      }
+
+      async function createAgentToken() {
+        if (!state.selectedRepo || !state.selectedRepo.includes("/")) return;
+        const targetRepo = state.selectedRepo;
+        const [owner, repo] = targetRepo.split("/", 2);
+        const liveLabel = appEl.querySelector("#ws-mcp-label");
+        const label = ((liveLabel ? liveLabel.value : state.mcpLabelDraft) || "mcp-agent").trim().slice(0, 60) || "mcp-agent";
+        state.mcpLabelDraft = label;
+        state.mcpBusy = true;
+        state.mcpError = "";
+        state.mcpCreated = null;
+        refreshWorkspace();
+        try {
+          const res = await fetch(`/api/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/tokens`, {
+            method: "POST",
+            credentials: "same-origin",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ label })
+          });
+          const body = await parseJsonSafe(res);
+          if (state.selectedRepo !== targetRepo) return;
+          if (!res.ok) throw new Error(formatApiError(body, res.status));
+          state.mcpEndpoint = String(body.endpoint || `${window.location.origin}/api/mcp`);
+          state.mcpCreated = {
+            repo: targetRepo,
+            token: body.token,
+            configs: body.configs || {},
+            record: body.record || null
+          };
+          if (body.record) state.mcpTokens = [body.record, ...state.mcpTokens];
+          state.mcpTokensFor = targetRepo;
+        } catch (err) {
+          if (state.selectedRepo !== targetRepo) return;
+          state.mcpError = String((err && err.message) || err);
+        } finally {
+          state.mcpBusy = false;
+          refreshWorkspace();
+        }
+      }
+
+      async function revokeAgentToken(tokenId) {
+        if (!state.selectedRepo || !state.selectedRepo.includes("/") || !tokenId) return;
+        const targetRepo = state.selectedRepo;
+        const [owner, repo] = targetRepo.split("/", 2);
+        state.mcpBusy = true;
+        state.mcpError = "";
+        refreshWorkspace();
+        try {
+          const res = await fetch(`/api/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/tokens/${encodeURIComponent(tokenId)}`, {
+            method: "DELETE",
+            credentials: "same-origin"
+          });
+          const body = await parseJsonSafe(res);
+          if (state.selectedRepo !== targetRepo) return;
+          if (!res.ok) throw new Error(formatApiError(body, res.status));
+          const nowIso = new Date().toISOString();
+          state.mcpTokens = state.mcpTokens.map((t) => (t.id === tokenId ? { ...t, revoked_at: nowIso } : t));
+          if (state.mcpCreated && state.mcpCreated.record && state.mcpCreated.record.id === tokenId) {
+            state.mcpCreated = null;
+          }
+        } catch (err) {
+          if (state.selectedRepo !== targetRepo) return;
+          state.mcpError = String((err && err.message) || err);
+        } finally {
+          state.mcpBusy = false;
+          refreshWorkspace();
         }
       }
 
@@ -7635,6 +7747,62 @@
                     ${activeRepo.html_url ? `<a class="btn-square btn-square-sm btn-square-ghost" href="${esc(activeRepo.html_url)}" target="_blank" rel="noopener noreferrer">Open on GitHub</a>` : ""}
                     ${chipMarkup(`SPACE: ${activeRepo.space_id || activeRepo.full_name}`, "active")}
                   </div>
+                </div>
+
+                <div class="ws-subbox">
+                  <div class="ws-row" style="align-items:flex-start;gap:12px;">
+                    <div style="flex:1 1 320px;min-width:0;">
+                      <strong style="font-size:14px;font-weight:500;">Live Remote MCP (Zero API Key · Production)</strong>
+                      <p class="helper-line" style="margin-top:2px;">Connect Cursor, Claude Code, Antigravity, or VS Code directly to <code>${esc(state.mcpEndpoint || `${window.location.origin}/api/mcp`)}</code> using a revocable per-repo token — no <code>GENIFFY_API_KEY</code> or Python install needed on client laptops.</p>
+                    </div>
+                    <div style="flex-shrink:0;">${chipMarkup("PRODUCTION MCP", "pass")}</div>
+                  </div>
+                  <div class="ws-row" style="justify-content:flex-start;flex-wrap:wrap;gap:8px;">
+                    <input class="ws-input" id="ws-mcp-label" placeholder="Token label (e.g. laptop-cursor)" maxlength="60" value="${esc(state.mcpLabelDraft)}" style="max-width:260px;" />
+                    <button type="button" class="btn-square btn-square-sm" data-ws-mcp-create ${state.mcpBusy ? "disabled" : ""}>${state.mcpBusy ? "Working…" : "Generate MCP token"}</button>
+                    <button type="button" class="btn-square btn-square-sm btn-square-ghost" data-ws-mcp-refresh ${state.mcpBusy ? "disabled" : ""}>Refresh tokens</button>
+                  </div>
+                  ${state.mcpError ? `<p class="helper-line" role="alert" style="color:#be123c;">${esc(state.mcpError)}</p>` : ""}
+                  ${state.mcpCreated && state.mcpCreated.repo === activeRepo.full_name ? (() => {
+                    const mc = state.mcpCreated;
+                    const ag = ["cursor", "claude", "antigravity", "copilot"].includes(state.mcpAgent) ? state.mcpAgent : "cursor";
+                    const snippet = String((mc.configs && mc.configs[ag]) || "");
+                    return `
+                      <div style="padding:12px;border:1px solid #fde68a;background:#fffbeb;border-radius:10px;display:flex;flex-direction:column;gap:8px;">
+                        <div class="ws-row" style="gap:8px;flex-wrap:wrap;">
+                          ${chipMarkup("SHOWN ONCE — COPY NOW", "warn")}
+                          <div class="btn-row">
+                            <button type="button" class="btn-square btn-square-sm btn-square-ghost" data-copy="${esc(mc.token)}" data-label="Copy token">Copy token</button>
+                            <button type="button" class="btn-square btn-square-sm" data-copy="${esc(snippet)}" data-label="Copy MCP config">Copy MCP config</button>
+                          </div>
+                        </div>
+                        <div class="btn-row" role="group" aria-label="Choose MCP client format">
+                          ${[["cursor", "Cursor"], ["claude", "Claude Code CLI"], ["antigravity", "Antigravity"], ["copilot", "VS Code"]].map(([id, lbl]) => `
+                            <button type="button" class="btn-square btn-square-sm btn-square-ghost" data-ws-mcp-agent="${id}" aria-pressed="${ag === id}">${lbl}</button>
+                          `).join("")}
+                        </div>
+                        <pre class="ws-export-pre" id="ws-mcp-config-preview">${esc(snippet)}</pre>
+                      </div>
+                    `;
+                  })() : ""}
+                  ${state.mcpTokens.length ? `
+                    <div style="display:flex;flex-direction:column;gap:6px;">
+                      ${state.mcpTokens.map((t) => {
+                        const isRevoked = Boolean(t.revoked_at);
+                        return `
+                          <div class="ws-row" style="padding:8px 10px;border:1px solid #ebebe5;border-radius:8px;background:#fafaf7;gap:8px;flex-wrap:wrap;">
+                            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                              <code style="font-size:11.5px;">${esc(t.token_prefix)}…</code>
+                              <span style="font-size:12.5px;color:#181816;font-weight:500;">${esc(t.label || "mcp-agent")}</span>
+                              ${chipMarkup(isRevoked ? "REVOKED" : "ACTIVE", isRevoked ? "fail" : "pass")}
+                              <span class="helper-line mono" style="font-size:10.5px;">${t.last_used_at ? `last used ${esc(fmtTime(t.last_used_at))}` : "never used yet"}</span>
+                            </div>
+                            ${!isRevoked ? `<button type="button" class="btn-square btn-square-sm btn-square-ghost" data-ws-mcp-revoke="${esc(t.id)}" ${state.mcpBusy ? "disabled" : ""}>Revoke</button>` : ""}
+                          </div>
+                        `;
+                      }).join("")}
+                    </div>
+                  ` : `<p class="helper-line mono">${state.mcpBusy ? "Loading MCP tokens…" : "No MCP tokens created for this repository yet."}</p>`}
                 </div>
 
                 <div class="ws-agent-grid">
@@ -9066,6 +9234,10 @@
         state.repoInsightsError = "";
         insightsReqSeq += 1;
         state.checkResult = null;
+        state.mcpTokens = [];
+        state.mcpTokensFor = "";
+        state.mcpCreated = null;
+        state.mcpError = "";
         state.exportData = null;
         state.importFeedback = "";
         state.importError = "";
@@ -9125,9 +9297,35 @@
         if (wsTabBtn) {
           state.wsTab = wsTabBtn.getAttribute("data-ws-tab") || "check";
           refreshWorkspace();
-          if (state.wsTab === "agents" && state.selectedRepo && (!state.exportData || state.exportData.repo !== state.selectedRepo || state.exportData.format !== state.exportFormat)) {
-            await loadMemoryExport(state.exportFormat);
+          if (state.wsTab === "agents" && state.selectedRepo) {
+            const tasks = [];
+            if (!state.exportData || state.exportData.repo !== state.selectedRepo || state.exportData.format !== state.exportFormat) {
+              tasks.push(loadMemoryExport(state.exportFormat));
+            }
+            if (state.mcpTokensFor !== state.selectedRepo) {
+              tasks.push(loadAgentTokens());
+            }
+            if (tasks.length) await Promise.all(tasks);
           }
+          return;
+        }
+        if (e.target.closest("[data-ws-mcp-create]") && state.selectedRepo) {
+          await createAgentToken();
+          return;
+        }
+        if (e.target.closest("[data-ws-mcp-refresh]") && state.selectedRepo) {
+          await loadAgentTokens();
+          return;
+        }
+        const mcpAgentBtn = e.target.closest("[data-ws-mcp-agent]");
+        if (mcpAgentBtn) {
+          state.mcpAgent = mcpAgentBtn.getAttribute("data-ws-mcp-agent") || "cursor";
+          refreshWorkspace();
+          return;
+        }
+        const mcpRevokeBtn = e.target.closest("[data-ws-mcp-revoke]");
+        if (mcpRevokeBtn && state.selectedRepo) {
+          await revokeAgentToken(mcpRevokeBtn.getAttribute("data-ws-mcp-revoke"));
           return;
         }
         if (e.target.closest("[data-ws-import-repo]")) {
@@ -9174,7 +9372,11 @@
             state.importFeedback = "IMPORTED";
             state.importError = "";
             state.checkResult = null;
-            state.exportData = null;
+            state.mcpTokens = [];
+        state.mcpTokensFor = "";
+        state.mcpCreated = null;
+        state.mcpError = "";
+        state.exportData = null;
             state.saveFeedback = "";
             state.handoffFeedback = "";
         state.noteSuggestion = null;
@@ -9641,7 +9843,11 @@
           state.checkResult = null;
           state.saveFeedback = "";
             state.handoffFeedback = "";
-          state.exportData = null;
+          state.mcpTokens = [];
+        state.mcpTokensFor = "";
+        state.mcpCreated = null;
+        state.mcpError = "";
+        state.exportData = null;
           state.repoMemories = [];
           state.repoInsights = null;
           state.repoInsightsFor = "";
@@ -9655,7 +9861,7 @@
           state.skillsFeedback = "";
           state.skillsError = "";
           await Promise.all([loadRepoMemories(), loadRepoInsights({ silent: true })]);
-          if (state.wsTab === "agents" && state.selectedRepo) await loadMemoryExport(state.exportFormat);
+          if (state.wsTab === "agents" && state.selectedRepo) await Promise.all([loadMemoryExport(state.exportFormat), loadAgentTokens()]);
           if (state.lmScreen === "lifecycle" && state.selectedRepo) await loadRepoSkills();
         } else if (e.target.id === "ws-note-kind") {
           state.noteKind = e.target.value;
@@ -9679,6 +9885,7 @@
         if (e.target.id === "ws-handoff-broken") { state.handoffBroken = e.target.value; state.handoffFeedback = ""; return; }
         if (e.target.id === "ws-note-task") { state.noteTask = e.target.value; return; }
         if (e.target.id === "ws-note-text") { state.noteText = e.target.value; return; }
+        if (e.target.id === "ws-mcp-label") { state.mcpLabelDraft = e.target.value; return; }
         if (e.target.id === "audit-search" && state.data) {
           state.auditQuery = e.target.value;
           const tbody = document.getElementById("audit-tbody");

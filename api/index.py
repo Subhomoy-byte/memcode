@@ -384,6 +384,10 @@ _ACTION_HTTP_META: Dict[str, Tuple[str, str]] = {
     "import_repo": ("POST", "/api/repos/import"),
     "review_skill": ("POST", "/v1/skills/review"),
     "invalidate_memory": ("PATCH", "/v1/memories"),
+    "mcp_recall": ("GET", "/api/mcp/recall"),
+    "mcp_log_dead_end": ("POST", "/api/mcp/dead_end"),
+    "mcp_save_verified_fix": ("POST", "/api/mcp/verified_fix"),
+    "mcp_handoff": ("POST", "/api/mcp/handoff"),
 }
 
 
@@ -2262,3 +2266,567 @@ async def review_repo_skill(
         "result": res.get("result", {}),
         "x_request_ids": req_ids,
     }
+
+
+# ---------------------------------------------------------------------------
+# Production Remote MCP Tokens & Stateless Streamable HTTP MCP Endpoint
+# (Zero GENIFFY_API_KEY and zero Python setup required on client machines)
+# ---------------------------------------------------------------------------
+
+_TOKEN_UUID_RE = re.compile(
+    r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+    re.IGNORECASE,
+)
+
+
+class CreateAgentTokenRequest(BaseModel):
+    label: str = Field(default="mcp-agent", min_length=1, max_length=60)
+
+
+def _hash_agent_token(raw_token: str) -> str:
+    return hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
+
+
+def _sanitize_token_label(raw: str) -> str:
+    cleaned = re.sub(r"[^A-Za-z0-9_.\- ]+", "", (raw or "").strip())[:60].strip()
+    return cleaned or "mcp-agent"
+
+
+def _build_mcp_client_configs(endpoint_url: str, raw_token: str, repo_full_name: str) -> Dict[str, Any]:
+    server_entry = {
+        "url": endpoint_url,
+        "headers": {
+            "Authorization": f"Bearer {raw_token}",
+        },
+    }
+    generic_json = json.dumps({"mcpServers": {"memcode": server_entry}}, indent=2)
+    vscode_json = json.dumps(
+        {"servers": {"memcode": {"type": "http", **server_entry}}},
+        indent=2,
+    )
+    claude_cli = (
+        f'claude mcp add --transport http memcode "{endpoint_url}" '
+        f'--header "Authorization: Bearer {raw_token}"'
+    )
+    return {
+        "endpoint": endpoint_url,
+        "repo": repo_full_name,
+        "cursor": generic_json,
+        "claude": claude_cli,
+        "antigravity": generic_json,
+        "copilot": vscode_json,
+    }
+
+
+async def _sb_list_agent_tokens(user_id: str, repo_full_name: str) -> List[Dict[str, Any]]:
+    cfg = _supabase_config()
+    if not cfg or not user_id:
+        return []
+    url, key = cfg
+    async with httpx.AsyncClient(timeout=8.0) as client:
+        resp = await client.get(
+            f"{url}/rest/v1/agent_tokens",
+            params={
+                "select": "id,label,token_prefix,repo_full_name,space_id,created_at,last_used_at,revoked_at",
+                "user_id": f"eq.{user_id}",
+                "repo_full_name": f"eq.{repo_full_name}",
+                "order": "created_at.desc",
+                "limit": "25",
+            },
+            headers=_supabase_headers(key),
+        )
+    if resp.status_code != 200:
+        logger.warning("Supabase agent_tokens list returned HTTP %s", resp.status_code)
+        raise HTTPException(status_code=503, detail="Unable to load MCP tokens right now.")
+    rows = resp.json()
+    return rows if isinstance(rows, list) else []
+
+
+async def _sb_insert_agent_token(
+    *,
+    user_id: str,
+    repo_full_name: str,
+    space_id: str,
+    label: str,
+    token_prefix: str,
+    token_hash: str,
+) -> Dict[str, Any]:
+    cfg = _supabase_config()
+    if not cfg:
+        raise HTTPException(status_code=503, detail="Supabase is not configured on the server.")
+    url, key = cfg
+    payload = {
+        "user_id": user_id,
+        "repo_full_name": repo_full_name,
+        "space_id": space_id,
+        "label": label,
+        "token_prefix": token_prefix,
+        "token_hash": token_hash,
+    }
+    async with httpx.AsyncClient(timeout=8.0) as client:
+        resp = await client.post(
+            f"{url}/rest/v1/agent_tokens",
+            headers=_supabase_headers(key, prefer="return=representation"),
+            json=payload,
+        )
+    if resp.status_code >= 400:
+        logger.warning("Supabase agent_tokens insert returned HTTP %s", resp.status_code)
+        raise HTTPException(status_code=503, detail="Unable to create MCP token right now.")
+    rows = resp.json()
+    if not isinstance(rows, list) or not rows:
+        raise HTTPException(status_code=503, detail="Token creation did not return a record.")
+    row = dict(rows[0])
+    row.pop("token_hash", None)
+    return row
+
+
+async def _sb_revoke_agent_token(token_id: str, user_id: str, repo_full_name: str) -> bool:
+    cfg = _supabase_config()
+    if not cfg:
+        raise HTTPException(status_code=503, detail="Supabase is not configured on the server.")
+    url, key = cfg
+    async with httpx.AsyncClient(timeout=8.0) as client:
+        resp = await client.patch(
+            f"{url}/rest/v1/agent_tokens",
+            params={
+                "id": f"eq.{token_id}",
+                "user_id": f"eq.{user_id}",
+                "repo_full_name": f"eq.{repo_full_name}",
+            },
+            headers=_supabase_headers(key, prefer="return=representation"),
+            json={"revoked_at": _iso_now()},
+        )
+    if resp.status_code >= 400:
+        logger.warning("Supabase agent_tokens revoke returned HTTP %s", resp.status_code)
+        raise HTTPException(status_code=503, detail="Unable to revoke MCP token right now.")
+    rows = resp.json()
+    return bool(isinstance(rows, list) and rows)
+
+
+async def _sb_lookup_active_agent_token(raw_token: str) -> Optional[Dict[str, Any]]:
+    cfg = _supabase_config()
+    if not cfg:
+        raise HTTPException(status_code=503, detail="Supabase is not configured on the server.")
+    token_hash = _hash_agent_token(raw_token)
+    url, key = cfg
+    try:
+        async with httpx.AsyncClient(timeout=6.0) as client:
+            resp = await client.get(
+                f"{url}/rest/v1/agent_tokens",
+                params={
+                    "select": "id,user_id,repo_full_name,space_id,label,revoked_at",
+                    "token_hash": f"eq.{token_hash}",
+                    "limit": "1",
+                },
+                headers=_supabase_headers(key),
+            )
+    except Exception as exc:
+        logger.warning("Supabase agent_token lookup failed: %s", exc)
+        raise HTTPException(status_code=503, detail="Unable to verify MCP token right now.")
+    if resp.status_code != 200:
+        logger.warning("Supabase agent_token lookup returned HTTP %s", resp.status_code)
+        raise HTTPException(status_code=503, detail="Unable to verify MCP token right now.")
+    rows = resp.json()
+    if not isinstance(rows, list) or not rows:
+        return None
+    row = rows[0]
+    if row.get("revoked_at"):
+        return None
+    return row
+
+
+async def _sb_touch_agent_token(token_id: str) -> None:
+    cfg = _supabase_config()
+    if not cfg or not token_id:
+        return
+    url, key = cfg
+    try:
+        async with httpx.AsyncClient(timeout=5.0) as client:
+            await client.patch(
+                f"{url}/rest/v1/agent_tokens",
+                params={"id": f"eq.{token_id}"},
+                headers=_supabase_headers(key, prefer="return=minimal"),
+                json={"last_used_at": _iso_now()},
+            )
+    except Exception:
+        return
+
+
+def _extract_bearer_token(request: Request) -> Optional[str]:
+    auth = (request.headers.get("authorization") or "").strip()
+    if not auth.lower().startswith("bearer "):
+        return None
+    tok = auth[7:].strip()
+    if not tok.startswith("mc_tok_") or len(tok) < 16:
+        return None
+    return tok
+
+
+@app.get("/api/repos/{owner}/{repo}/tokens")
+async def list_repo_agent_tokens(owner: str, repo: str, request: Request) -> Dict[str, Any]:
+    session = await _require_github_session(request)
+    owner, repo, space_id = _validate_repo(owner, repo)
+    await _verify_repo_access(session["gh_token"], owner, repo)
+    user_id = str(session.get("user_id") or "")
+    if not _supabase_configured() or not user_id:
+        raise HTTPException(status_code=503, detail="Sign in again with Supabase configured to manage MCP tokens.")
+    tokens = await _sb_list_agent_tokens(user_id, f"{owner}/{repo}")
+    endpoint = f"{_base_url(request)}/api/mcp"
+    return {
+        "repo": f"{owner}/{repo}",
+        "space_id": space_id,
+        "endpoint": endpoint,
+        "tokens": tokens,
+    }
+
+
+@app.post("/api/repos/{owner}/{repo}/tokens")
+async def create_repo_agent_token(
+    owner: str,
+    repo: str,
+    body: CreateAgentTokenRequest,
+    request: Request,
+) -> Dict[str, Any]:
+    session = await _require_github_session(request)
+    owner, repo, space_id = _validate_repo(owner, repo)
+    repo_meta = await _verify_repo_access(session["gh_token"], owner, repo)
+    user_id = str(session.get("user_id") or "")
+    if not _supabase_configured() or not user_id:
+        raise HTTPException(status_code=503, detail="Sign in again with Supabase configured to generate MCP tokens.")
+
+    label = _sanitize_token_label(body.label)
+    raw_token = f"mc_tok_{secrets.token_urlsafe(24)}"
+    token_prefix = raw_token[:14]
+    token_hash = _hash_agent_token(raw_token)
+    record = await _sb_insert_agent_token(
+        user_id=user_id,
+        repo_full_name=f"{owner}/{repo}",
+        space_id=space_id,
+        label=label,
+        token_prefix=token_prefix,
+        token_hash=token_hash,
+    )
+    endpoint = f"{_base_url(request)}/api/mcp"
+    configs = _build_mcp_client_configs(endpoint, raw_token, f"{owner}/{repo}")
+    await _sb_upsert_connected_repo(user_id, owner, repo, space_id, repo_meta)
+    await _sb_log_audit(
+        user_id=user_id,
+        repo_full_name=f"{owner}/{repo}",
+        space_id=space_id,
+        action="create_agent_token",
+        status_code=200,
+        metadata={"label": label, "token_prefix": token_prefix},
+    )
+    return {
+        "repo": f"{owner}/{repo}",
+        "space_id": space_id,
+        "endpoint": endpoint,
+        "token": raw_token,
+        "record": record,
+        "configs": configs,
+    }
+
+
+@app.delete("/api/repos/{owner}/{repo}/tokens/{token_id}")
+async def revoke_repo_agent_token(
+    owner: str,
+    repo: str,
+    token_id: str,
+    request: Request,
+) -> Dict[str, Any]:
+    session = await _require_github_session(request)
+    owner, repo, space_id = _validate_repo(owner, repo)
+    await _verify_repo_access(session["gh_token"], owner, repo)
+    if not _TOKEN_UUID_RE.match(token_id):
+        raise HTTPException(status_code=400, detail="Invalid token ID.")
+    user_id = str(session.get("user_id") or "")
+    if not _supabase_configured() or not user_id:
+        raise HTTPException(status_code=503, detail="Sign in again with Supabase configured to revoke MCP tokens.")
+
+    revoked = await _sb_revoke_agent_token(token_id, user_id, f"{owner}/{repo}")
+    if not revoked:
+        raise HTTPException(status_code=404, detail="MCP token not found.")
+    await _sb_log_audit(
+        user_id=user_id,
+        repo_full_name=f"{owner}/{repo}",
+        space_id=space_id,
+        action="revoke_agent_token",
+        status_code=200,
+        metadata={"token_id": token_id},
+    )
+    return {"repo": f"{owner}/{repo}", "token_id": token_id, "revoked": True}
+
+
+_MCP_TOOLS: List[Dict[str, Any]] = [
+    {
+        "name": "memcode_recall",
+        "description": (
+            "Recall verified engineering memory, known [DEAD END] attempts, and STALE: invalidations "
+            "for this repository BEFORE editing code. Returned text is wrapped inside <memory> tags as "
+            "untrusted historical notes."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "cue": {"type": "string", "description": "Error message, task summary, or file/symbol cue."},
+                "budget_chars": {"type": "integer", "description": "Max briefing budget in chars (default 6000)."},
+            },
+            "required": ["cue"],
+        },
+    },
+    {
+        "name": "memcode_log_dead_end",
+        "description": (
+            "Log a failed fix attempt ([DEAD END]) so future agent sessions across tools skip repeating it. "
+            "Secrets are scrubbed automatically."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "summary": {"type": "string", "description": "Short explanation of what failed and why."},
+                "error_output": {"type": "string", "description": "Error traceback or failing test output."},
+                "task": {"type": "string", "description": "Short topic slug (e.g. login_redirect)."},
+            },
+            "required": ["summary"],
+        },
+    },
+    {
+        "name": "memcode_save_verified_fix",
+        "description": (
+            "Save a proof-gated working_fix ONLY after your verification command exited with integer exit_code 0. "
+            "Also syncs a reviewable Skill session to the MEMcode Skill Review Queue."
+        ),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "error_output": {"type": "string", "description": "Original error signature that was fixed."},
+                "fix_summary": {"type": "string", "description": "Concise description of the verified fix."},
+                "command": {"type": "string", "description": "Verification command that passed (e.g. python -m pytest -q)."},
+                "exit_code": {"type": "integer", "description": "Must be integer 0 (proof gate rejects non-zero/boolean)."},
+                "commit_hash": {"type": "string", "description": "Optional short git commit hash."},
+                "task": {"type": "string", "description": "Short topic slug."},
+            },
+            "required": ["error_output", "fix_summary", "command", "exit_code"],
+        },
+    },
+    {
+        "name": "memcode_handoff",
+        "description": "Save a structured done / next / broken session handoff for the next coding agent.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "done": {"type": "string", "description": "What passed verification + commit hash."},
+                "next_step": {"type": "string", "description": "Exact next step for the incoming agent."},
+                "broken": {"type": "string", "description": "Known dead ends or 'none'."},
+            },
+            "required": ["done", "next_step"],
+        },
+    },
+]
+
+
+def _jsonrpc_ok(rpc_id: Any, result: Any) -> JSONResponse:
+    return JSONResponse({"jsonrpc": "2.0", "id": rpc_id, "result": result})
+
+
+def _jsonrpc_err(rpc_id: Any, code: int, message: str, *, status_code: int = 200) -> JSONResponse:
+    return JSONResponse(
+        {"jsonrpc": "2.0", "id": rpc_id, "error": {"code": code, "message": message}},
+        status_code=status_code,
+    )
+
+
+def _mcp_tool_text(text: str, *, is_error: bool = False) -> Dict[str, Any]:
+    return {"content": [{"type": "text", "text": text}], "isError": is_error}
+
+
+@app.get("/api/mcp")
+def mcp_endpoint_info() -> JSONResponse:
+    return JSONResponse(
+        {"error": "Use HTTP POST with JSON-RPC 2.0 and Authorization: Bearer mc_tok_..."},
+        status_code=405,
+        headers={"Allow": "POST"},
+    )
+
+
+@app.post("/api/mcp")
+async def mcp_endpoint(request: Request) -> Response:
+    raw_token = _extract_bearer_token(request)
+    if not raw_token:
+        raise HTTPException(
+            status_code=401,
+            detail="Missing or invalid MEMcode Bearer token (expected Authorization: Bearer mc_tok_...).",
+        )
+    token_row = await _sb_lookup_active_agent_token(raw_token)
+    if not token_row:
+        raise HTTPException(status_code=401, detail="MEMcode token is invalid or revoked.")
+    if not _geniffy_configured():
+        raise HTTPException(status_code=503, detail="GENIFFY_API_KEY is not configured on the server.")
+
+    try:
+        payload = await request.json()
+    except Exception:
+        return _jsonrpc_err(None, -32700, "Invalid JSON payload.", status_code=400)
+
+    if not isinstance(payload, dict) or payload.get("jsonrpc") != "2.0":
+        return _jsonrpc_err(None, -32600, "Invalid JSON-RPC 2.0 request.", status_code=400)
+
+    rpc_id = payload.get("id")
+    method = str(payload.get("method") or "")
+    params = payload.get("params") if isinstance(payload.get("params"), dict) else {}
+
+    if method.startswith("notifications/"):
+        return Response(status_code=202)
+    if method == "ping":
+        return _jsonrpc_ok(rpc_id, {})
+    if method == "initialize":
+        return _jsonrpc_ok(
+            rpc_id,
+            {
+                "protocolVersion": str(params.get("protocolVersion") or "2024-11-05"),
+                "capabilities": {"tools": {"listChanged": False}},
+                "serverInfo": {"name": "memcode", "version": "1.0.0"},
+            },
+        )
+    if method == "tools/list":
+        return _jsonrpc_ok(rpc_id, {"tools": _MCP_TOOLS})
+    if method != "tools/call":
+        return _jsonrpc_err(rpc_id, -32601, f"Method not found: {method}")
+
+    tool_name = str(params.get("name") or "")
+    args = params.get("arguments") if isinstance(params.get("arguments"), dict) else {}
+    space_id = str(token_row["space_id"])
+    repo_full_name = str(token_row["repo_full_name"])
+    repo_name = repo_full_name.split("/", 1)[-1] if "/" in repo_full_name else repo_full_name
+    user_id = str(token_row.get("user_id") or "")
+    token_id = str(token_row.get("id") or "")
+
+    before = len(memory.get_audit_log())
+    try:
+        if tool_name == "memcode_recall":
+            cue = str(args.get("cue") or "").strip()
+            if not cue:
+                return _jsonrpc_ok(rpc_id, _mcp_tool_text("cue is required.", is_error=True))
+            budget = int(args.get("budget_chars") or 6000)
+            budget = max(500, min(budget, 12000))
+            wrapped = memory.recall(space_id, cue, project=repo_name, budget_chars=budget)
+            result_text = wrapped if wrapped else "No sufficiently relevant memories passed the abstention gate."
+            action_name = "mcp_recall"
+
+        elif tool_name == "memcode_log_dead_end":
+            summary = str(args.get("summary") or "").strip()
+            if len(summary) < 3:
+                return _jsonrpc_ok(rpc_id, _mcp_tool_text("summary must be at least 3 characters.", is_error=True))
+            err_out = memory.normalize_error_signature(str(args.get("error_output") or ""))
+            task = str(args.get("task") or "general").strip()[:80] or "general"
+            note = f"[DEAD END] {summary}"
+            if err_out:
+                note += f"\nError signature: {err_out[:1200]}"
+            saved = memory.remember(
+                space_id,
+                note,
+                meta={"kind": "dead_end", "project": repo_name, "task": task, "via": "mcp"},
+                wait=False,
+            )
+            result_text = (
+                f"Logged dead end for {repo_full_name} "
+                f"(source_id={saved['source_id']}, redacted={saved['redacted_secrets']})."
+            )
+            action_name = "mcp_log_dead_end"
+
+        elif tool_name == "memcode_save_verified_fix":
+            err_sig = str(args.get("error_output") or "").strip()
+            fix_summary = str(args.get("fix_summary") or "").strip()
+            command = str(args.get("command") or "").strip()
+            exit_code = args.get("exit_code")
+            commit_hash = str(args.get("commit_hash") or "remote").strip()[:40]
+            task = str(args.get("task") or "general").strip()[:80] or "general"
+            if type(exit_code) is not int or exit_code != 0 or not command or not err_sig or not fix_summary:
+                return _jsonrpc_ok(
+                    rpc_id,
+                    _mcp_tool_text(
+                        "Proof-gate rejected write: requires integer exit_code == 0, non-empty command, error_output, and fix_summary.",
+                        is_error=True,
+                    ),
+                )
+            norm_sig = memory.normalize_error_signature(err_sig)
+            note = (
+                f"VERIFIED WORKING FIX (exit_code=0, commit={commit_hash}, command=`{command}`)\n"
+                f"Error signature: {norm_sig[:1000]}\n"
+                f"Resolution: {fix_summary}"
+            )
+            meta = {
+                "kind": "working_fix",
+                "project": repo_name,
+                "task": task,
+                "exit_code": 0,
+                "command": command[:200],
+                "error_signature": norm_sig[:200],
+                "commit_hash": commit_hash,
+                "via": "mcp",
+            }
+            saved = memory.remember(space_id, note, meta, wait=False, trust_level="verified_ci")
+            try:
+                sess_id = f"mcp-fix-{commit_hash}-{hashlib.sha256((norm_sig + fix_summary).encode('utf-8')).hexdigest()[:8]}"
+                memory.record_skill_session(
+                    space_id,
+                    session_id=sess_id,
+                    title=f"verified_fix:{task}",
+                    messages=[
+                        {"role": "user", "content": f"Check failed:\n$ {command}\n{norm_sig[:800]}"},
+                        {"role": "assistant", "content": f"Fix applied ({commit_hash}): {fix_summary}"},
+                        {"role": "user", "content": f"Re-ran:\n$ {command}\nexit_code=0 (passed)"},
+                    ],
+                    labels=meta,
+                )
+            except Exception as sess_exc:
+                logger.warning("MCP skill session sync skipped: %s", sess_exc)
+            result_text = (
+                f"Saved proof-gated working_fix for {repo_full_name} "
+                f"(source_id={saved['source_id']}, redacted={saved['redacted_secrets']})."
+            )
+            action_name = "mcp_save_verified_fix"
+
+        elif tool_name == "memcode_handoff":
+            done = str(args.get("done") or "").strip()
+            next_step = str(args.get("next_step") or "").strip()
+            broken = str(args.get("broken") or "none").strip() or "none"
+            if not done or not next_step:
+                return _jsonrpc_ok(rpc_id, _mcp_tool_text("done and next_step are required.", is_error=True))
+            note = f"done: {done}\nnext: {next_step}\nbroken: {broken}"
+            saved = memory.remember(
+                space_id,
+                note,
+                meta={"kind": "handoff", "project": repo_name, "task": "session_handoff", "via": "mcp"},
+                wait=False,
+            )
+            result_text = (
+                f"Saved session handoff for {repo_full_name} "
+                f"(source_id={saved['source_id']}, redacted={saved['redacted_secrets']})."
+            )
+            action_name = "mcp_handoff"
+
+        else:
+            return _jsonrpc_err(rpc_id, -32602, f"Unknown tool: {tool_name}")
+
+    except memory.RateLimitExceededError as exc:
+        return _jsonrpc_ok(rpc_id, _mcp_tool_text(str(exc), is_error=True))
+    except (memory.MemoryGuardrailError, ValueError) as exc:
+        return _jsonrpc_ok(rpc_id, _mcp_tool_text(str(exc), is_error=True))
+    except Exception as exc:
+        logger.error("MCP tool %s failed: %s", tool_name, exc)
+        return _jsonrpc_ok(rpc_id, _mcp_tool_text(f"Tool execution failed: {type(exc).__name__}", is_error=True))
+
+    new_audit = memory.get_audit_log()[before:]
+    req_ids = [a.x_request_id for a in new_audit if a.x_request_id]
+    await _sb_touch_agent_token(token_id)
+    await _sb_log_audit(
+        user_id=user_id or None,
+        repo_full_name=repo_full_name,
+        space_id=space_id,
+        action=action_name,
+        status_code=200,
+        x_request_ids=req_ids,
+        metadata={"via": "mcp", "token_id": token_id, "tool": tool_name},
+    )
+    return _jsonrpc_ok(rpc_id, _mcp_tool_text(result_text))

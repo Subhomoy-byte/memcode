@@ -1237,3 +1237,187 @@ def test_suggest_note_from_check_and_latest_commit_without_leaking_secrets(monke
     finally:
         memory.set_test_http_client(None)
         memory.clear_audit_log()
+
+
+def test_production_remote_mcp_tokens_and_jsonrpc_workflow(monkeypatch: pytest.MonkeyPatch) -> None:
+    _set_server_env(monkeypatch)
+    monkeypatch.setenv("SUPABASE_URL", "https://example.supabase.co")
+    monkeypatch.setenv("SUPABASE_SERVICE_ROLE_KEY", "srv_test_key")
+
+    client = TestClient(live_api.app)
+    assert client.get("/api/repos/alice/demo/tokens").status_code == 401
+    assert client.post("/api/repos/alice/demo/tokens", json={"label": "laptop"}).status_code == 401
+    assert client.get("/api/mcp").status_code == 405
+    assert client.post("/api/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"}).status_code == 401
+
+    cookie = live_api._seal_session({  # noqa: SLF001
+        "login": "alice",
+        "gh_token": "gho_secret_token_value_123",
+        "user_id": "11111111-1111-1111-1111-111111111111",
+    })
+    _, _, demo_space = live_api._validate_repo("alice", "demo")  # noqa: SLF001
+    token_store = {}
+    captured_writes = []
+    audit_events = []
+
+    def geniffy_handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/v1/briefing":
+            return httpx.Response(200, headers={"X-Request-ID": "req_mcp_br"}, json={"briefing": "Avoid sort_keys on nested dicts in demo."})
+        if request.url.path == "/v1/memories" and request.method == "POST":
+            payload = json.loads(request.content.decode("utf-8"))
+            captured_writes.append((request.headers.get("x-geniffy-space"), payload))
+            return httpx.Response(
+                201,
+                headers={"X-Request-ID": "req_mcp_add"},
+                json={"source": {"id": f"src_mcp_{len(captured_writes)}", "kind": "note", "title": payload.get("title", ""), "status": "learned"}},
+            )
+        if "/v1/sessions/" in request.url.path:
+            return httpx.Response(200, headers={"X-Request-ID": "req_mcp_sess"}, json={"source": {"id": "sess_1", "kind": "session", "title": "t", "status": "learned"}})
+        return httpx.Response(404, json={"error": {"message": "not found"}})
+
+    mock_geniffy = httpx.Client(
+        transport=httpx.MockTransport(geniffy_handler),
+        event_hooks={"request": [memory._record_request_start], "response": [memory._record_response_audit]},  # noqa: SLF001
+    )
+    memory.clear_audit_log()
+    memory.set_test_http_client(mock_geniffy)
+
+    async def fake_insert_token(**kwargs):
+        tid = "22222222-2222-2222-2222-222222222222"
+        rec = {
+            "id": tid,
+            "user_id": kwargs["user_id"],
+            "repo_full_name": kwargs["repo_full_name"],
+            "space_id": kwargs["space_id"],
+            "label": kwargs["label"],
+            "token_prefix": kwargs["token_prefix"],
+            "token_hash": kwargs["token_hash"],
+            "created_at": "2026-12-26T09:00:00+00:00",
+            "last_used_at": None,
+            "revoked_at": None,
+        }
+        token_store[tid] = rec
+        safe = dict(rec)
+        safe.pop("token_hash", None)
+        return safe
+
+    async def fake_list_tokens(user_id, repo_full_name):
+        return [{k: v for k, v in r.items() if k != "token_hash"} for r in token_store.values() if r["user_id"] == user_id and r["repo_full_name"] == repo_full_name]
+
+    async def fake_lookup(raw_token):
+        h = live_api._hash_agent_token(raw_token)  # noqa: SLF001
+        for r in token_store.values():
+            if r["token_hash"] == h and not r["revoked_at"]:
+                return r
+        return None
+
+    async def fake_revoke(tid, user_id, repo_full_name):
+        r = token_store.get(tid)
+        if not r or r["user_id"] != user_id or r["repo_full_name"] != repo_full_name:
+            return False
+        r["revoked_at"] = "2026-12-26T09:10:00+00:00"
+        return True
+
+    async def fake_audit(**kwargs):
+        audit_events.append(kwargs)
+
+    try:
+        client.cookies.set(live_api.SESSION_COOKIE, cookie)
+        with (
+            patch.object(live_api, "_verify_repo_access", new=AsyncMock(return_value={"default_branch": "main"})),
+            patch.object(live_api, "_sb_insert_agent_token", side_effect=fake_insert_token),
+            patch.object(live_api, "_sb_list_agent_tokens", side_effect=fake_list_tokens),
+            patch.object(live_api, "_sb_lookup_active_agent_token", side_effect=fake_lookup),
+            patch.object(live_api, "_sb_revoke_agent_token", side_effect=fake_revoke),
+            patch.object(live_api, "_sb_touch_agent_token", new=AsyncMock()),
+            patch.object(live_api, "_sb_upsert_connected_repo", new=AsyncMock()),
+            patch.object(live_api, "_sb_log_audit", side_effect=fake_audit),
+        ):
+            # 1. Generate scoped token from Connect Agents API
+            r_create = client.post("/api/repos/alice/demo/tokens", json={"label": "cursor-laptop"})
+            assert r_create.status_code == 200
+            created = r_create.json()
+            raw_tok = created["token"]
+            assert raw_tok.startswith("mc_tok_")
+            assert "token_hash" not in json.dumps(created)
+            assert raw_tok not in json.dumps(list(token_store.values()))  # only hash stored!
+            assert "GENIFFY_API_KEY" not in json.dumps(created["configs"])
+            assert raw_tok in created["configs"]["cursor"]
+            assert "claude mcp add" in created["configs"]["claude"]
+
+            # 2. List returns metadata only (never raw token or hash)
+            r_list = client.get("/api/repos/alice/demo/tokens")
+            assert r_list.status_code == 200
+            assert raw_tok not in r_list.text
+            assert "token_hash" not in r_list.text
+
+            headers = {"Authorization": f"Bearer {raw_tok}"}
+            # 3. MCP initialize + notifications + ping + tools/list
+            r_init = client.post("/api/mcp", headers=headers, json={"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"protocolVersion": "2024-11-05"}})
+            assert r_init.status_code == 200
+            assert r_init.json()["result"]["serverInfo"]["name"] == "memcode"
+            assert client.post("/api/mcp", headers=headers, json={"jsonrpc": "2.0", "method": "notifications/initialized"}).status_code == 202
+            assert client.post("/api/mcp", headers=headers, json={"jsonrpc": "2.0", "id": 2, "method": "ping"}).status_code == 200
+
+            r_tools = client.post("/api/mcp", headers=headers, json={"jsonrpc": "2.0", "id": 3, "method": "tools/list"})
+            names = [t["name"] for t in r_tools.json()["result"]["tools"]]
+            assert names == ["memcode_recall", "memcode_log_dead_end", "memcode_save_verified_fix", "memcode_handoff"]
+
+            # 4. Recall returns <memory> wrapped text scoped to demo_space
+            r_rec = client.post("/api/mcp", headers=headers, json={
+                "jsonrpc": "2.0", "id": 4, "method": "tools/call",
+                "params": {"name": "memcode_recall", "arguments": {"cue": "sort_keys nested dicts demo"}},
+            })
+            assert "<memory>" in r_rec.json()["result"]["content"][0]["text"]
+
+            # 5. Log dead end scrubs accidentally pasted mc_tok_ token!
+            r_de = client.post("/api/mcp", headers=headers, json={
+                "jsonrpc": "2.0", "id": 5, "method": "tools/call",
+                "params": {"name": "memcode_log_dead_end", "arguments": {"summary": f"Failed using token {raw_tok}", "task": "auth"}},
+            })
+            assert r_de.json()["result"]["isError"] is False
+            assert captured_writes[-1][0] == demo_space
+            assert raw_tok not in captured_writes[-1][1]["text"]
+            assert "memcode_token" in r_de.json()["result"]["content"][0]["text"]
+
+            # 6. Proof gate blocks non-zero and boolean False exit_code
+            r_bad_int = client.post("/api/mcp", headers=headers, json={
+                "jsonrpc": "2.0", "id": 6, "method": "tools/call",
+                "params": {"name": "memcode_save_verified_fix", "arguments": {"error_output": "AssertionError", "fix_summary": "guess", "command": "pytest", "exit_code": 1}},
+            })
+            assert r_bad_int.json()["result"]["isError"] is True
+            r_bad_bool = client.post("/api/mcp", headers=headers, json={
+                "jsonrpc": "2.0", "id": 7, "method": "tools/call",
+                "params": {"name": "memcode_save_verified_fix", "arguments": {"error_output": "AssertionError", "fix_summary": "guess", "command": "pytest", "exit_code": False}},
+            })
+            assert r_bad_bool.json()["result"]["isError"] is True
+
+            # 7. Proof gate accepts integer exit_code == 0 and logs verified_fix
+            r_fix = client.post("/api/mcp", headers=headers, json={
+                "jsonrpc": "2.0", "id": 8, "method": "tools/call",
+                "params": {"name": "memcode_save_verified_fix", "arguments": {"error_output": "AssertionError", "fix_summary": "fixed sort", "command": "python -m pytest -q", "exit_code": 0, "commit_hash": "abc1234", "task": "sort"}},
+            })
+            assert r_fix.json()["result"]["isError"] is False
+            assert captured_writes[-1][1]["labels"]["kind"] == "working_fix"
+
+            # 8. Handoff saves structured done / next / broken
+            r_ho = client.post("/api/mcp", headers=headers, json={
+                "jsonrpc": "2.0", "id": 9, "method": "tools/call",
+                "params": {"name": "memcode_handoff", "arguments": {"done": "passed pytest", "next_step": "deploy", "broken": "none"}},
+            })
+            assert r_ho.json()["result"]["isError"] is False
+            assert "done: passed pytest" in captured_writes[-1][1]["text"]
+
+            # 9. Revoking token immediately blocks MCP access (401)
+            tid = created["record"]["id"]
+            r_rev = client.delete(f"/api/repos/alice/demo/tokens/{tid}")
+            assert r_rev.status_code == 200 and r_rev.json()["revoked"] is True
+            r_after = client.post("/api/mcp", headers=headers, json={"jsonrpc": "2.0", "id": 10, "method": "ping"})
+            assert r_after.status_code == 401
+
+            # Audit trail recorded all MCP actions
+            actions = [a["action"] for a in audit_events]
+            assert "mcp_recall" in actions and "mcp_log_dead_end" in actions and "mcp_save_verified_fix" in actions and "mcp_handoff" in actions
+    finally:
+        memory.set_test_http_client(None)
+        memory.clear_audit_log()
