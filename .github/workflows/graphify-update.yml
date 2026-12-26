@@ -1,0 +1,49 @@
+name: Auto-Update Graphify Knowledge Graph
+
+on:
+  push:
+    branches:
+      - main
+    paths-ignore:
+      - "graphify-out/**"
+      - ".github/workflows/graphify-update.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: graphify-update-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  update-graph:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install graphify CLI
+        run: pip install --upgrade graphifyy
+
+      - name: Update knowledge graph (AST only, no LLM key required)
+        run: graphify update .
+
+      - name: Commit updated graphify-out artifacts if changed
+        run: |
+          if git diff --quiet -- graphify-out/; then
+            echo "Knowledge graph already up to date."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add graphify-out/
+          git commit -m "Update Graphify knowledge graph [skip ci]"
+          git push origin HEAD:${{ github.ref_name }}
