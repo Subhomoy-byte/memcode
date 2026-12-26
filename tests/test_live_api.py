@@ -969,3 +969,151 @@ def test_check_endpoint_flags_plain_pasted_code_and_stale_memories(monkeypatch: 
     finally:
         memory.set_test_http_client(None)
         memory.clear_audit_log()
+
+
+def test_repo_insights_requires_auth_and_tracks_real_per_repo_data(monkeypatch: pytest.MonkeyPatch) -> None:
+    _set_server_env(monkeypatch)
+    client = TestClient(live_api.app)
+    assert client.get("/api/repos/alice/alpha/insights").status_code == 401
+
+    cookie = live_api._seal_session({"login": "alice", "gh_token": "gho_secret_token_value_123"})  # noqa: SLF001
+    _, _, alpha_space = live_api._validate_repo("alice", "alpha")  # noqa: SLF001
+    _, _, beta_space = live_api._validate_repo("alice", "beta")  # noqa: SLF001
+
+    store = {
+        alpha_space: [
+            {
+                "id": 11,
+                "text": "[DEAD END] Sorting nested lists broke tag order sk-test-1234567890abcdef",
+                "kind": "note",
+                "status": "current",
+                "source": {"labels": {"kind": "dead_end", "task": "canonicalize"}},
+            },
+            {
+                "id": 12,
+                "text": "VERIFIED WORKING FIX (exit_code=0): preserve list order with sort_keys=True",
+                "kind": "note",
+                "status": "current",
+                "source": {"labels": {"kind": "working_fix", "task": "canonicalize", "strategy": "working_v1", "exit_code": "0"}},
+            },
+            {
+                "id": 13,
+                "text": "STALE: old v1 null-stripping rule no longer applies",
+                "kind": "note",
+                "status": "current",
+                "source": {"labels": {"kind": "note", "task": "canonicalize"}},
+            },
+        ],
+        beta_space: [],
+    }
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        space = request.headers.get("x-geniffy-space") or ""
+        if request.url.path == "/v1/memories":
+            return httpx.Response(
+                200,
+                headers={"X-Request-ID": f"req_{space[:6]}_mems"},
+                json={"memories": store.get(space, [])},
+            )
+        return httpx.Response(404, json={"error": {"message": "not found"}})
+
+    mock_http = httpx.Client(
+        transport=httpx.MockTransport(handler),
+        event_hooks={"request": [memory._record_request_start], "response": [memory._record_response_audit]},  # noqa: SLF001
+    )
+    memory.clear_audit_log()
+    memory.set_test_http_client(mock_http)
+    # Seed one durable Supabase audit event on alpha and one on beta to verify isolation + dedupe.
+    sb_rows = [
+        {
+            "action": "save_note",
+            "status_code": 200,
+            "x_request_ids": ["req_sb_alpha_1"],
+            "created_at": "2026-12-26T05:00:00+00:00",
+            "space_id": alpha_space,
+            "repo_full_name": "alice/alpha",
+            "metadata": {},
+        },
+        {
+            "action": "invalidate_memory",
+            "status_code": 200,
+            "x_request_ids": [f"req_{alpha_space[:6]}_mems"],  # duplicate of live audit X-Request-ID
+            "created_at": "2026-12-26T05:01:00+00:00",
+            "space_id": alpha_space,
+            "repo_full_name": "alice/alpha",
+            "metadata": {},
+        },
+    ]
+
+    async def fake_sb_audit(_user_id, space_id, limit=24):
+        return [r for r in sb_rows if r["space_id"] == space_id][:limit]
+
+    try:
+        client.cookies.set(live_api.SESSION_COOKIE, cookie)
+        with (
+            patch.object(live_api, "_verify_repo_access", new=AsyncMock(return_value={"default_branch": "main"})),
+            patch.object(live_api, "_sb_list_repo_audit", side_effect=fake_sb_audit),
+        ):
+            r_alpha = client.get("/api/repos/alice/alpha/insights")
+            assert r_alpha.status_code == 200
+            alpha = r_alpha.json()
+            assert alpha["repo"] == "alice/alpha"
+            assert alpha["space_id"] == alpha_space
+            assert alpha["source"] == "live"
+            assert alpha["counts"]["total"] == 3
+            assert alpha["counts"]["dead_ends"] == 1
+            assert alpha["counts"]["verified_fixes"] == 1
+            assert alpha["counts"]["stale"] == 1
+            assert alpha["baseline"]["steps_taken"] == 3
+            assert alpha["baseline"]["estimated_tokens"] > 0
+            assert alpha["memory_on"] is None
+
+            steps = alpha["baseline"]["steps"]
+            assert [s["kind"] for s in steps] == ["dead_end", "working_fix", "stale"]
+            assert [s["ok"] for s in steps] == [False, True, False]
+            assert "sk-test-1234567890abcdef" not in json.dumps(alpha)
+
+            # Activity merges live + Supabase without duplicating X-Request-IDs
+            req_ids = [r["x_request_id"] for r in alpha["audit"]["recent_requests"] if r["x_request_id"]]
+            assert len(req_ids) == len(set(req_ids))
+            assert "req_sb_alpha_1" in req_ids
+
+            # Empty newly imported repo reports honest zero/empty telemetry (no demo bars)
+            r_beta = client.get("/api/repos/alice/beta/insights")
+            assert r_beta.status_code == 200
+            beta = r_beta.json()
+            assert beta["repo"] == "alice/beta"
+            assert beta["counts"]["total"] == 0
+            assert beta["baseline"]["steps"] == []
+            assert beta["baseline"]["estimated_tokens"] == 0
+            assert all(r["space"] == beta_space for r in beta["audit"]["recent_requests"])
+            assert "req_sb_alpha_1" not in [r["x_request_id"] for r in beta["audit"]["recent_requests"]]
+    finally:
+        memory.set_test_http_client(None)
+        memory.clear_audit_log()
+
+
+def test_app_html_agent_insights_preserves_ui_schema_and_wires_live_repo_updates() -> None:
+    html = (REPO_ROOT / "dashboard" / "app.html").read_text(encoding="utf-8")
+    # UI schema elements preserved verbatim
+    for marker in (
+        'id="insights"',
+        'id="h-insights"',
+        'id="chart-mode-group"',
+        'data-chart-mode="steps"',
+        'data-chart-mode="cumulative"',
+        'data-chart-mode="activity"',
+        'id="chart-stage"',
+        'id="chart-readout-text"',
+        'id="chart-live-status"',
+        'data-toggle-auto',
+        'data-refresh-now',
+        'data-replay-chart',
+    ):
+        assert marker in html, marker
+
+    # Live per-repo insights wiring present
+    assert "/insights" in html
+    assert "loadRepoInsights" in html
+    assert "activeInsightsData" in html
+    assert "insightsReqSeq" in html

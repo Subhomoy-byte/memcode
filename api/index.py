@@ -340,6 +340,58 @@ async def _sb_log_audit(
         return
 
 
+async def _sb_list_repo_audit(
+    user_id: Optional[str],
+    space_id: str,
+    *,
+    limit: int = 24,
+) -> List[Dict[str, Any]]:
+    """Fetch recent durable audit_events rows for a repo space when Supabase is configured."""
+    cfg = _supabase_config()
+    if not cfg or not space_id:
+        return []
+    url, key = cfg
+    params: Dict[str, str] = {
+        "select": "action,status_code,x_request_ids,created_at,space_id,repo_full_name,metadata",
+        "space_id": f"eq.{space_id}",
+        "order": "created_at.desc",
+        "limit": str(max(1, min(limit, 50))),
+    }
+    if user_id:
+        params["user_id"] = f"eq.{user_id}"
+    try:
+        async with httpx.AsyncClient(timeout=6.0) as client:
+            resp = await client.get(
+                f"{url}/rest/v1/audit_events",
+                params=params,
+                headers=_supabase_headers(key),
+            )
+        if resp.status_code == 200:
+            rows = resp.json()
+            return rows if isinstance(rows, list) else []
+        logger.warning("Supabase audit_events read returned HTTP %s", resp.status_code)
+    except Exception as exc:
+        logger.warning("Supabase audit_events read failed: %s", exc)
+    return []
+
+
+_ACTION_HTTP_META: Dict[str, Tuple[str, str]] = {
+    "list_memories": ("GET", "/v1/memories"),
+    "list_skills": ("GET", "/v1/skills"),
+    "export_memory": ("GET", "/v1/export"),
+    "check_diff": ("POST", "/v1/briefing"),
+    "save_note": ("POST", "/v1/memories"),
+    "import_repo": ("POST", "/api/repos/import"),
+    "review_skill": ("POST", "/v1/skills/review"),
+    "invalidate_memory": ("PATCH", "/v1/memories"),
+}
+
+
+def _estimate_tokens(text: str) -> int:
+    """Deterministic ~4 chars/token estimator matching scripts/compare_runs.py."""
+    return max(1, (len(text) + 3) // 4) if text else 0
+
+
 async def _require_active_session(request: Request) -> Dict[str, Any]:
     session = _require_session(request)
     jti = str(session.get("jti") or "")
@@ -1318,6 +1370,190 @@ async def repo_memories(owner: str, repo: str, request: Request) -> Dict[str, An
         "memories": items,
         "x_request_ids": req_ids,
         "sla": memory.get_health_summary(),
+    }
+
+
+def _classify_insight_step(item: Dict[str, Any], index: int) -> Dict[str, Any]:
+    """Convert a live repo memory entry into a chart-safe step record."""
+    scrubbed_text, _ = memory.scrub_secrets(str(item.get("text") or "").strip())
+    raw_labels = item.get("labels") if isinstance(item.get("labels"), dict) else {}
+    raw_kind = str(raw_labels.get("kind") or item.get("kind") or "note").strip().lower()
+    raw_status = str(item.get("status") or "current").strip().lower()
+    upper = scrubbed_text.upper()
+
+    is_stale = raw_status in ("invalidated", "superseded") or upper.startswith("STALE:") or "[INVALIDATED]" in upper
+    is_dead_end = raw_kind == "dead_end" or "[DEAD END]" in upper
+    is_verified = (
+        not is_stale
+        and (raw_kind == "working_fix" or "VERIFIED WORKING FIX" in upper or "EXIT_CODE=0" in upper)
+    )
+    is_handoff = not is_stale and not is_dead_end and raw_kind == "handoff"
+
+    if is_stale:
+        category = "stale"
+        ok = False
+        exit_code: Optional[int] = 1
+    elif is_dead_end:
+        category = "dead_end"
+        ok = False
+        exit_code = 1
+    elif is_verified:
+        category = "working_fix"
+        ok = True
+        exit_code = 0
+    elif is_handoff:
+        category = "handoff"
+        ok = True
+        exit_code = 0
+    else:
+        category = "note"
+        ok = True
+        exit_code = None
+
+    raw_exit = raw_labels.get("exit_code")
+    if raw_exit is not None:
+        try:
+            exit_code = int(str(raw_exit).strip())
+        except ValueError:
+            pass
+
+    task_raw = re.sub(r"[^A-Za-z0-9_.-]+", "_", str(raw_labels.get("task") or "").strip()).strip("_")
+    base_label = str(raw_labels.get("strategy") or category)
+    if base_label in ("note", "memory", "dead_end", "working_fix", "handoff", "stale"):
+        short_label = f"{base_label}_{index + 1}"
+    else:
+        short_label = base_label
+    short_label = short_label[:16]
+
+    excerpt = re.sub(r"\s+", " ", scrubbed_text).strip()[:140]
+    return {
+        "id": item.get("id"),
+        "strategy": short_label,
+        "label": short_label,
+        "kind": category,
+        "status": "stale" if is_stale else raw_status,
+        "task": task_raw[:40] or "general",
+        "exit_code": exit_code,
+        "ok": ok,
+        "estimated_tokens": _estimate_tokens(scrubbed_text),
+        "excerpt": excerpt,
+    }
+
+
+@app.get("/api/repos/{owner}/{repo}/insights")
+async def repo_insights(owner: str, repo: str, request: Request) -> Dict[str, Any]:
+    """Return real-time per-repository telemetry for Agent Insights (zero fake metrics)."""
+    session = await _require_github_session(request)
+    owner, repo, space_id = _validate_repo(owner, repo)
+    await _verify_repo_access(session["gh_token"], owner, repo)
+    if not _geniffy_configured():
+        raise HTTPException(status_code=503, detail="GENIFFY_API_KEY is not configured on the server.")
+
+    before = len(memory.get_audit_log())
+    try:
+        raw_items = memory.list_memories(space_id, limit=50)
+    except memory.RateLimitExceededError as exc:
+        raise HTTPException(status_code=429, detail=str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Memory server error: {type(exc).__name__}") from exc
+
+    active_items = [
+        m for m in raw_items
+        if isinstance(m, dict)
+        and str(m.get("status") or "").strip().lower() not in ("deleted", "forgotten")
+        and str(m.get("text") or "").strip()
+    ]
+    # Keep chronological order (oldest ID first -> newest) when IDs are sortable.
+    active_items.sort(key=lambda m: (0, int(m["id"])) if isinstance(m.get("id"), int) else (1, str(m.get("id") or "")))
+
+    steps = [_classify_insight_step(item, idx) for idx, item in enumerate(active_items)]
+    dead_ends = sum(1 for s in steps if s["kind"] == "dead_end")
+    stale_count = sum(1 for s in steps if s["kind"] == "stale")
+    verified_count = sum(1 for s in steps if s["kind"] == "working_fix")
+    handoff_count = sum(1 for s in steps if s["kind"] == "handoff")
+    note_count = sum(1 for s in steps if s["kind"] == "note")
+    total_tokens = sum(int(s["estimated_tokens"]) for s in steps)
+
+    # Combine live in-process Geniffy audit calls for this space with durable Supabase audit_events.
+    recent_requests: List[Dict[str, Any]] = []
+    seen_req_keys = set()
+
+    for rec in reversed(memory.get_audit_log()):
+        if rec.space != space_id:
+            continue
+        key = (rec.x_request_id or "", rec.method, rec.path, rec.timestamp)
+        if key in seen_req_keys:
+            continue
+        seen_req_keys.add(key)
+        recent_requests.append({
+            "timestamp": str(rec.timestamp or ""),
+            "method": str(rec.method or "GET").upper(),
+            "path": str(rec.path or ""),
+            "status_code": int(rec.status_code or 0),
+            "x_request_id": str(rec.x_request_id or ""),
+            "space": space_id,
+            "latency_ms": rec.latency_ms,
+            "origin": "live",
+        })
+
+    sb_rows = await _sb_list_repo_audit(session.get("user_id"), space_id, limit=24)
+    seen_req_ids = {r["x_request_id"] for r in recent_requests if r["x_request_id"]}
+    for row in sb_rows:
+        action = str(row.get("action") or "event").strip().lower()
+        method, path = _ACTION_HTTP_META.get(action, ("POST", f"/api/{action}"))
+        req_ids_raw = row.get("x_request_ids") if isinstance(row.get("x_request_ids"), list) else []
+        first_req_id = str(req_ids_raw[0]) if req_ids_raw else ""
+        if first_req_id and first_req_id in seen_req_ids:
+            continue
+        ts = str(row.get("created_at") or "")
+        dedupe_key = (first_req_id, method, path, ts)
+        if dedupe_key in seen_req_keys:
+            continue
+        seen_req_keys.add(dedupe_key)
+        if first_req_id:
+            seen_req_ids.add(first_req_id)
+        recent_requests.append({
+            "timestamp": ts,
+            "method": method,
+            "path": path,
+            "status_code": int(row.get("status_code") or 200),
+            "x_request_id": first_req_id,
+            "space": space_id,
+            "action": action,
+            "origin": "supabase",
+        })
+
+    recent_requests.sort(key=lambda r: r.get("timestamp") or "", reverse=True)
+    recent_requests = recent_requests[:24]
+
+    new_audit = memory.get_audit_log()[before:]
+    req_ids = [a.x_request_id for a in new_audit if a.x_request_id]
+    return {
+        "repo": f"{owner}/{repo}",
+        "space_id": space_id,
+        "generated_at": _iso_now(),
+        "source": "live",
+        "counts": {
+            "total": len(steps),
+            "dead_ends": dead_ends,
+            "verified_fixes": verified_count,
+            "stale": stale_count,
+            "handoffs": handoff_count,
+            "notes": note_count,
+        },
+        "baseline": {
+            "steps_taken": len(steps),
+            "dead_ends_hit": dead_ends,
+            "estimated_tokens": total_tokens,
+            "steps": steps,
+        },
+        "memory_on": None,
+        "audit": {
+            "total_requests": len(recent_requests),
+            "recent_requests": recent_requests,
+        },
+        "sla": memory.get_health_summary(),
+        "x_request_ids": req_ids,
     }
 
 

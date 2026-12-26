@@ -5290,6 +5290,7 @@
       ]);
       let autoRefreshTimer = null;
       let exportReqSeq = 0;
+      let insightsReqSeq = 0;
       let warnJustOpened = false;
 
       const state = {
@@ -5307,6 +5308,10 @@
         repos: [],
         selectedRepo: "",
         repoMemories: [],
+        repoInsights: null,
+        repoInsightsFor: "",
+        repoInsightsBusy: false,
+        repoInsightsError: "",
         checkResult: null,
         saveFeedback: "",
         wsTab: "check",
@@ -6402,8 +6407,75 @@
         `;
       }
 
+      function hasActiveLiveRepo() {
+        return Boolean(
+          state.apiStatus &&
+          state.apiStatus.authenticated &&
+          state.apiStatus.user &&
+          state.apiStatus.user.has_github !== false &&
+          state.selectedRepo &&
+          state.selectedRepo.includes("/")
+        );
+      }
+
+      function activeInsightsData() {
+        if (state.selectedRepo && state.repoInsights && state.repoInsightsFor === state.selectedRepo) {
+          return state.repoInsights;
+        }
+        return null;
+      }
+
+      async function loadRepoInsights(opts) {
+        const silent = Boolean(opts && opts.silent);
+        if (!hasActiveLiveRepo()) {
+          state.repoInsights = null;
+          state.repoInsightsFor = "";
+          state.repoInsightsError = "";
+          refreshChartRegion();
+          return null;
+        }
+        const targetRepo = state.selectedRepo;
+        const [owner, repo] = targetRepo.split("/", 2);
+        const seq = ++insightsReqSeq;
+        if (!silent) state.repoInsightsBusy = true;
+        try {
+          const res = await fetch(`/api/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/insights`, {
+            cache: "no-store",
+            credentials: "same-origin"
+          });
+          const body = await parseJsonSafe(res);
+          if (seq !== insightsReqSeq || state.selectedRepo !== targetRepo) return null;
+          if (!res.ok) throw new Error(formatApiError(body, res.status));
+          state.repoInsights = body;
+          state.repoInsightsFor = targetRepo;
+          state.repoInsightsError = "";
+          state.lastCheckedAt = body.generated_at || new Date().toISOString();
+          refreshChartRegion();
+          return body;
+        } catch (err) {
+          if (seq !== insightsReqSeq || state.selectedRepo !== targetRepo) return null;
+          const msg = String((err && err.message) || err || "Network error");
+          state.repoInsightsError = msg;
+          if (!silent) {
+            pushWarning({
+              id: "insights-refresh-failed",
+              level: "warning",
+              title: "Could not refresh live Agent Insights",
+              source: `/api/repos/${owner}/${repo}/insights`,
+              detail: msg,
+              recovery: "Verify GENIFFY_API_KEY and GitHub access, then click Refresh."
+            }, true);
+          }
+          refreshChartRegion();
+          return null;
+        } finally {
+          if (seq === insightsReqSeq && !silent) state.repoInsightsBusy = false;
+        }
+      }
+
       function buildChartSeries() {
-        const d = state.data || {};
+        const live = activeInsightsData();
+        const d = live || state.data || {};
         const baseSteps = (d.baseline && Array.isArray(d.baseline.steps)) ? d.baseline.steps : [];
         const onRun = d.memory_on || null;
 
@@ -6412,11 +6484,14 @@
           const pts = baseSteps.map((s, i) => {
             const tok = Number(s.estimated_tokens) || 0;
             running += tok;
+            const label = s.label || PLAIN_STEP_NAMES[s.strategy] || s.strategy;
+            const isOk = typeof s.ok === "boolean" ? s.ok : Number(s.exit_code) === 0;
+            const extra = s.kind ? ` · ${s.kind}` : "";
             return {
-              label: PLAIN_STEP_NAMES[s.strategy] || s.strategy,
+              label,
               value: running,
-              ok: Number(s.exit_code) === 0,
-              detail: `After step ${i + 1} (${s.strategy}): ${fmtInt(running)} cumulative tokens.`
+              ok: isOk,
+              detail: `After step ${i + 1} (${s.strategy}${extra}): ${fmtInt(running)} cumulative tokens.`
             };
           });
           if (onRun && onRun.estimated_tokens != null) {
@@ -6434,24 +6509,32 @@
           const reqs = (d.audit && Array.isArray(d.audit.recent_requests)) ? [...d.audit.recent_requests].reverse() : [];
           return reqs.map((r, i) => {
             const ok = Number(r.status_code) >= 200 && Number(r.status_code) < 300;
-            const isPost = String(r.method).toUpperCase() === "POST";
+            const method = String(r.method || "GET").toUpperCase();
+            const isPost = method === "POST" || method === "PATCH" || method === "PUT" || method === "DELETE";
             return {
               label: `#${i + 1}`,
               value: Number(r.status_code) || 0,
               heightVal: isPost ? 2 : 1,
               ok,
               isPost,
-              detail: `Call ${i + 1}: ${isPost ? "POST" : "GET"} ${r.path} -> HTTP ${r.status_code} · ${fmtTime(r.timestamp)}`
+              method,
+              detail: `Call ${i + 1}: ${method} ${r.path} -> HTTP ${r.status_code} · ${fmtTime(r.timestamp)}`
             };
           });
         }
 
-        const pts = baseSteps.map((s, i) => ({
-          label: PLAIN_STEP_NAMES[s.strategy] || s.strategy,
-          value: Number(s.estimated_tokens) || 0,
-          ok: Number(s.exit_code) === 0,
-          detail: `Step ${i + 1} (${s.strategy}): exit_code=${s.exit_code} · ${fmtInt(s.estimated_tokens)} tok.`
-        }));
+        const pts = baseSteps.map((s, i) => {
+          const label = s.label || PLAIN_STEP_NAMES[s.strategy] || s.strategy;
+          const isOk = typeof s.ok === "boolean" ? s.ok : Number(s.exit_code) === 0;
+          const exitText = s.exit_code != null ? `exit_code=${s.exit_code} · ` : "";
+          const excerptText = s.excerpt ? ` — ${s.excerpt}` : "";
+          return {
+            label,
+            value: Number(s.estimated_tokens) || 0,
+            ok: isOk,
+            detail: `Step ${i + 1} (${s.strategy}): ${exitText}${fmtInt(s.estimated_tokens)} tok.${excerptText}`
+          };
+        });
         if (onRun && onRun.estimated_tokens != null) {
           pts.push({
             label: "memory_on",
@@ -6466,7 +6549,11 @@
       function chartSvgMarkup() {
         const series = buildChartSeries();
         if (!series.length) {
-          return `<p class="helper-line mono" style="padding:20px 0;text-align:center;">No telemetry recorded yet.</p>`;
+          const live = activeInsightsData();
+          const msg = live && live.repo
+            ? `No telemetry recorded yet for ${esc(live.repo)}.`
+            : "No telemetry recorded yet.";
+          return `<p class="helper-line mono" style="padding:20px 0;text-align:center;">${msg}</p>`;
         }
 
         const W = 820;
@@ -6574,8 +6661,10 @@
         const liveStatus = document.getElementById("chart-live-status");
         if (liveStatus) {
           const checkedStr = state.lastCheckedAt ? fmtTime(state.lastCheckedAt) : "just now";
+          const live = activeInsightsData();
+          const scopeLabel = live && live.repo ? ` · ${live.repo}` : "";
           liveStatus.classList.toggle("is-paused", !state.autoUpdate);
-          liveStatus.innerHTML = `<span class="live-dot" aria-hidden="true"></span><span>${state.autoUpdate ? `LIVE 15S · ${esc(checkedStr)}` : "PAUSED"}</span>`;
+          liveStatus.innerHTML = `<span class="live-dot" aria-hidden="true"></span><span>${state.autoUpdate ? `LIVE 15S${esc(scopeLabel)} · ${esc(checkedStr)}` : "PAUSED"}</span>`;
         }
       }
 
@@ -6627,15 +6716,15 @@
         }
         if (state.autoUpdate && typeof setInterval === "function") {
           autoRefreshTimer = setInterval(() => {
-            pollLatestData(false);
+            if (state.view === "app" && state.lmScreen === "insights" && hasActiveLiveRepo()) {
+              loadRepoInsights({ silent: true });
+            } else {
+              pollLatestData(false);
+            }
             if (
               state.view === "app" &&
               state.lmScreen === "lifecycle" &&
-              state.apiStatus &&
-              state.apiStatus.authenticated &&
-              state.apiStatus.user &&
-              state.apiStatus.user.has_github !== false &&
-              state.selectedRepo &&
+              hasActiveLiveRepo() &&
               !state.skillsBusy &&
               state.skillsActionId === null &&
               state.skillsMemoryActionId === null
@@ -7419,7 +7508,7 @@
           refreshSkillReview();
         }
         if (ok) {
-          await Promise.all([loadRepoSkills(), loadRepoMemories()]);
+          await Promise.all([loadRepoSkills(), loadRepoMemories(), loadRepoInsights({ silent: true })]);
         }
       }
 
@@ -7457,7 +7546,7 @@
           state.skillsActionId = null;
           refreshSkillReview();
         }
-        if (ok) await loadRepoSkills();
+        if (ok) await Promise.all([loadRepoSkills(), loadRepoInsights({ silent: true })]);
       }
 
       async function fetchApiStatus() {
@@ -7518,7 +7607,7 @@
           state.wsBusy = false;
           refreshWorkspace();
         }
-        if (shouldLoadMemories) await loadRepoMemories();
+        if (shouldLoadMemories) await Promise.all([loadRepoMemories(), loadRepoInsights({ silent: true })]);
         if (state.lmScreen === "lifecycle" && state.selectedRepo) await loadRepoSkills();
       }
 
@@ -8027,8 +8116,9 @@
         document.querySelectorAll(".lm-nav-btn[data-lm-nav]").forEach((btn) => {
           btn.classList.toggle("is-active", btn.getAttribute("data-lm-nav") === next);
         });
-        if (next === "insights" && state.data) {
+        if (next === "insights" && (state.data || activeInsightsData())) {
           refreshChartRegion();
+          if (hasActiveLiveRepo()) loadRepoInsights({ silent: true });
         }
         if (next === "lifecycle" && state.apiStatus && state.apiStatus.authenticated && state.selectedRepo && state.skillsLoadedFor !== state.selectedRepo && !state.skillsBusy) {
           loadRepoSkills();
@@ -8240,6 +8330,10 @@
         state.repos = [];
         state.selectedRepo = "";
         state.repoMemories = [];
+        state.repoInsights = null;
+        state.repoInsightsFor = "";
+        state.repoInsightsError = "";
+        insightsReqSeq += 1;
         state.checkResult = null;
         state.exportData = null;
         state.importFeedback = "";
@@ -8364,7 +8458,9 @@
             refreshWorkspace();
           }
           if (imported) {
-            await loadRepoMemories();
+            state.repoInsights = null;
+            state.repoInsightsFor = "";
+            await Promise.all([loadRepoMemories(), loadRepoInsights({ silent: true })]);
             if (state.wsTab === "agents") await loadMemoryExport(state.exportFormat);
           }
           return;
@@ -8467,7 +8563,7 @@
             refreshWorkspace();
           }
           if (savedOk) {
-            await loadRepoMemories();
+            await Promise.all([loadRepoMemories(), loadRepoInsights({ silent: true })]);
             await loadMemoryExport(state.exportFormat);
           }
           return;
@@ -8502,6 +8598,7 @@
             const body = await parseJsonSafe(res);
             if (!res.ok) throw new Error(formatApiError(body, res.status));
             state.checkResult = body;
+            await loadRepoInsights({ silent: true });
           } catch (err) {
             state.checkResult = { status: "error", detail: String((err && err.message) || err) };
             pushWarning({
@@ -8551,7 +8648,7 @@
             state.noteText = "";
             state.exportData = null;
             state.skillsLoadedFor = "";
-            await loadRepoMemories();
+            await Promise.all([loadRepoMemories(), loadRepoInsights({ silent: true })]);
           } catch (err) {
             pushWarning({
               id: "ws-save-err",
@@ -8584,7 +8681,7 @@
             if (!res.ok) throw new Error(body.detail || `HTTP ${res.status}`);
             state.exportData = null;
             state.skillsLoadedFor = "";
-            await loadRepoMemories();
+            await Promise.all([loadRepoMemories(), loadRepoInsights({ silent: true })]);
           } catch (err) {
             pushWarning({
               id: "ws-inv-err",
@@ -8602,7 +8699,7 @@
         }
 
         const chartModeBtn = e.target.closest("[data-chart-mode]");
-        if (chartModeBtn && state.data) {
+        if (chartModeBtn && (state.data || activeInsightsData())) {
           state.chartMode = chartModeBtn.getAttribute("data-chart-mode");
           state.chartHover = null;
           appEl.querySelectorAll("#chart-mode-group button").forEach((b) => b.setAttribute("aria-pressed", String(b === chartModeBtn)));
@@ -8619,10 +8716,14 @@
           return;
         }
         if (e.target.closest("[data-refresh-now]")) {
-          pollLatestData(true);
+          if (hasActiveLiveRepo()) {
+            loadRepoInsights({ silent: false });
+          } else {
+            pollLatestData(true);
+          }
           return;
         }
-        if (e.target.closest("[data-replay-chart]") && state.data) {
+        if (e.target.closest("[data-replay-chart]") && (state.data || activeInsightsData())) {
           const stage = document.getElementById("chart-stage");
           if (stage) {
             stage.innerHTML = "";
@@ -8631,7 +8732,7 @@
           return;
         }
         const chartItem = e.target.closest("[data-chart-idx]");
-        if (chartItem && state.data) {
+        if (chartItem && (state.data || activeInsightsData())) {
           state.chartHover = Number(chartItem.getAttribute("data-chart-idx"));
           refreshChartRegion();
           return;
@@ -8789,10 +8890,13 @@
           state.handoffFeedback = "";
           state.exportData = null;
           state.repoMemories = [];
+          state.repoInsights = null;
+          state.repoInsightsFor = "";
+          state.repoInsightsError = "";
           state.skillsLoadedFor = "";
           state.skillsFeedback = "";
           state.skillsError = "";
-          await loadRepoMemories();
+          await Promise.all([loadRepoMemories(), loadRepoInsights({ silent: true })]);
           if (state.wsTab === "agents" && state.selectedRepo) await loadMemoryExport(state.exportFormat);
           if (state.lmScreen === "lifecycle" && state.selectedRepo) await loadRepoSkills();
         } else if (e.target.id === "ws-note-kind") {
@@ -8826,7 +8930,7 @@
 
       appEl.addEventListener("mouseover", (e) => {
         const item = e.target.closest("[data-chart-idx]");
-        if (!item || !state.data) return;
+        if (!item || !(state.data || activeInsightsData())) return;
         const idx = Number(item.getAttribute("data-chart-idx"));
         if (idx === state.chartHover) return;
         state.chartHover = idx;
@@ -8837,7 +8941,7 @@
 
       appEl.addEventListener("focusin", (e) => {
         const item = e.target.closest("[data-chart-idx]");
-        if (!item || !state.data) return;
+        if (!item || !(state.data || activeInsightsData())) return;
         const idx = Number(item.getAttribute("data-chart-idx"));
         state.chartHover = idx;
         const series = buildChartSeries();
